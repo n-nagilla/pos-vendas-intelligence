@@ -18,26 +18,41 @@ def _extrair_texto_pdf(arquivo_bytes: bytes) -> str:
     return "\n".join(partes)
 
 
-def _valor_apos_cabecalho(linhas: list[str], padrao_cabecalho: str, filtros_ignorar: list[str] | None = None) -> str:
+def _extrair_fone_celular(texto: str) -> str:
     """
-    Procura uma linha com o cabeçalho desejado e captura o valor na mesma linha
-    (se vier após ':' ou muitos espaços) ou na próxima linha útil.
+    Busca números de telefone e prioriza celular (iniciando por 9, ex.: 99981..., 99985...),
+    evitando telefones fixos como 3541 / 3542.
     """
-    filtros = filtros_ignorar or []
-    for i, linha in enumerate(linhas):
-        if re.search(padrao_cabecalho, linha, re.IGNORECASE):
-            # 1. Tenta capturar na mesma linha após ':' ou 2+ espaços
-            m_mesma = re.search(rf"{padrao_cabecalho}\s*(?::|\s{{2,}})\s*(.+)$", linha, re.IGNORECASE)
-            if m_mesma:
-                cand = _limpar(m_mesma.group(1))
-                if cand and not any(re.search(f, cand, re.IGNORECASE) for f in filtros):
-                    return cand
+    candidatos = re.findall(r"\(?\d{2}\)?\s*\d{4,5}-?\d{4}", texto or "")
+    limpos = []
+    for cand in candidatos:
+        digitos = re.sub(r"\D", "", cand)
+        # Se vier com DDD (10 ou 11 dígitos), pega o número local sem DDD para testar início
+        if len(digitos) == 11:
+            local = digitos[2:]
+        elif len(digitos) == 10:
+            local = digitos[2:]
+        elif len(digitos) in (8, 9):
+            local = digitos
+        else:
+            continue
 
-            # 2. Caso contrário, olha as próximas linhas não vazias
-            for prox in linhas[i + 1 : i + 4]:
-                if not prox or any(re.search(f, prox, re.IGNORECASE) for f in filtros):
-                    continue
-                return prox
+        # Evita prefixos fixos comuns da região/filial (ex.: 3541, 3542)
+        if local.startswith(("3541", "3542")):
+            continue
+
+        limpos.append((digitos, local))
+
+    # 1ª prioridade: celular com 9 dígitos começando com 9 (ex.: 9981..., 9985...)
+    for digitos, local in limpos:
+        if len(local) == 9 and local.startswith("9"):
+            return digitos
+
+    # 2ª prioridade: qualquer número que comece com 9 no local
+    for digitos, local in limpos:
+        if local.startswith("9"):
+            return digitos
+
     return ""
 
 
@@ -61,52 +76,59 @@ def _parsear_nf_garantia(texto: str) -> dict:
     )
     bloco_prod = m_prod_bloco.group(1) if m_prod_bloco else t
 
-    cabecalhos_tabela = [
-        r"^NOME\s*/?\s*RAZ[ÃA]O\s+SOCIAL",
-        r"^ENDERE[ÇC]O\b",
-        r"^BAIRRO\s*/?\s*DISTRITO",
-        r"^MUNIC[ÍI]PIO\b",
-        r"^CEP\b",
-        r"^FONE\s*/?\s*FAX\b",
-        r"^CNPJ\s*/?\s*CPF\b",
-        r"^INSCRI[ÇC][ÃA]O",
-        r"^DATA\s+DA\s+EMISS",
-    ]
+    # --- NOME / RAZÃO SOCIAL ---
+    nome_cliente = ""
+    for i, linha in enumerate(linhas_dest):
+        if re.search(r"NOME\s*/?\s*RAZ[ÃA]O\s+SOCIAL", linha, re.IGNORECASE):
+            for cand in linhas_dest[i + 1 : i + 4]:
+                if re.search(r"(?:ENDERE[ÇC]O|CNPJ|CPF|INSCRI[ÇC][ÃA]O|DATA\s+DA\s+EMISS)", cand, re.IGNORECASE):
+                    continue
+                limpo = re.split(r"\s{2,}|\bCNPJ\b|\bCPF\b|\d{3}\.\d{3}\.\d{3}-\d{2}|\d{2}/\d{2}/\d{4}", cand)[0]
+                limpo = re.sub(r"[^A-ZÀ-Ú\s.&-]", "", limpo, flags=re.IGNORECASE).strip(" -:")
+                if len(limpo) >= 4:
+                    nome_cliente = _limpar(limpo)
+                    break
+            break
 
-    # --- CLIENTE (foco estrito nos cabeçalhos solicitados) ---
-    nome_bruto = _valor_apos_cabecalho(linhas_dest, r"NOME\s*/?\s*RAZ[ÃA]O\s+SOCIAL", cabecalhos_tabela)
-    nome_cliente = re.split(r"\s{2,}|\bCNPJ\b|\bCPF\b", nome_bruto)[0].strip(" -:")
-
-    mun_bruto = _valor_apos_cabecalho(linhas_dest, r"MUNIC[ÍI]PIO", cabecalhos_tabela)
-    # Remove UF final colada se houver (ex.: "FEIRA NOVA DO MARANHAO MA" ou "FEIRA NOVA DO MARANHAO/MA")
-    m_mun_uf = re.match(r"^(.+?)\s*(?:[/\-]\s*|\s+)([A-Z]{2})$", mun_bruto)
-    if m_mun_uf:
-        municipio = _limpar(m_mun_uf.group(1))
-        uf = m_mun_uf.group(2).upper()
+    # --- CPF ---
+    m_cpf = re.search(r"\b(\d{3}\.\d{3}\.\d{3}-\d{2})\b", bloco_dest)
+    if not m_cpf:
+        todos_cpf = re.findall(r"\b(\d{3}\.\d{3}\.\d{3}-\d{2})\b", t)
+        cpf = todos_cpf[-1] if todos_cpf else ""
     else:
-        municipio = mun_bruto
-        m_uf_fallback = re.search(r"\b([A-Z]{2})\b", mun_bruto)
-        uf = m_uf_fallback.group(1).upper() if m_uf_fallback else ""
+        cpf = m_cpf.group(1)
 
-    cep_bruto = _valor_apos_cabecalho(linhas_dest, r"CEP", cabecalhos_tabela)
-    m_cep = re.search(r"(\d{5}-?\d{3}|\d{8})", cep_bruto)
-    cep = re.sub(r"\D", "", m_cep.group(1)) if m_cep else ""
+    # --- FONE (priorizando celular 99981... e ignorando fixos como 3541) ---
+    fone = _extrair_fone_celular(bloco_dest) or _extrair_fone_celular(t)
 
-    fone_bruto = _valor_apos_cabecalho(linhas_dest, r"FONE\s*/?\s*FAX", cabecalhos_tabela)
-    m_fone = re.search(r"(\(?\d{2}\)?\s*\d{4,5}-?\d{4})", fone_bruto)
-    telefone = re.sub(r"\D", "", m_fone.group(1)) if m_fone else ""
+    # --- MUNICÍPIO / UF ---
+    municipio = ""
+    uf = ""
+    for i, linha in enumerate(linhas_dest):
+        if re.search(r"^MUNIC[ÍI]PIO\b", linha, re.IGNORECASE):
+            for cand in linhas_dest[i + 1 : i + 4]:
+                m_uf = re.search(r"\b([A-Z]{2})\b", cand)
+                if m_uf:
+                    uf = m_uf.group(1).upper()
+                    antes_uf = cand[: m_uf.start()].strip()
+                    # Remove telefones/números soltos colados na linha
+                    antes_uf = re.sub(r"\b\d{8,11}\b", "", antes_uf)
+                    antes_uf = re.split(r"\s{2,}", antes_uf)[-1].strip(" -/.,")
+                    antes_uf = re.sub(r"[^A-ZÀ-Ú\s]", "", antes_uf, flags=re.IGNORECASE).strip()
+                    if len(antes_uf) >= 2:
+                        municipio = _limpar(antes_uf)
+                    break
+            break
 
-    cpf_bruto = _valor_apos_cabecalho(linhas_dest, r"CNPJ\s*/?\s*CPF", cabecalhos_tabela)
-    m_cpf = re.search(r"(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2})", cpf_bruto)
-    cpf = m_cpf.group(1) if m_cpf else ""
-
-    # Endereço e Bairro (mantidos caso apareçam no DANFE)
-    end_bruto = _valor_apos_cabecalho(linhas_dest, r"ENDERE[ÇC]O", cabecalhos_tabela)
-    endereco = re.split(r"\s{2,}|\bBAIRRO\b|\bCEP\b", end_bruto)[0].strip(" -:")
-    endereco = re.sub(r",?\s*S/?N\b|,?\s*SN\b", "", endereco, flags=re.IGNORECASE).strip(" ,")
-
-    bairro_bruto = _valor_apos_cabecalho(linhas_dest, r"(?:BAIRRO\s*/?\s*DISTRITO|BARRO\s*DIS\s*TRITO)", cabecalhos_tabela)
-    bairro = re.split(r"\s{2,}|\bCEP\b|\bMUNIC", bairro_bruto)[0].strip(" -:")
+    # --- CEP ---
+    cep = ""
+    for i, linha in enumerate(linhas_dest):
+        if re.search(r"\bCEP\b", linha, re.IGNORECASE):
+            trecho = linha + " " + " ".join(linhas_dest[i + 1 : i + 3])
+            m_cep = re.search(r"\b(\d{5}-?\d{3}|\d{8})\b", trecho)
+            if m_cep:
+                cep = re.sub(r"\D", "", m_cep.group(1))
+                break
 
     # --- MÁQUINA / NF ---
     m_trator = re.search(r"\b(TRATOR\s+AGRICOLA\s+[A-Z0-9]+(?:\s+[A-Z0-9]+)*)", bloco_prod, re.IGNORECASE)
@@ -142,9 +164,7 @@ def _parsear_nf_garantia(texto: str) -> dict:
     return {
         "nome_cliente": nome_cliente,
         "cpf": cpf,
-        "telefone": telefone,
-        "endereco": endereco,
-        "bairro": bairro,
+        "fone": fone,
         "municipio": municipio,
         "uf": uf,
         "cep": cep,
@@ -201,9 +221,7 @@ def _render_leitor_nf_garantia():
             [
                 ("Nome / Razão Social", dados["nome_cliente"]),
                 ("CPF", dados["cpf"]),
-                ("Telefone", dados["telefone"]),
-                ("Endereço", dados["endereco"]),
-                ("Bairro / Distrito", dados["bairro"]),
+                ("Fone", dados["fone"]),
                 ("Município / UF", mun_uf_padrao),
                 ("CEP", dados["cep"]),
             ],
@@ -226,9 +244,7 @@ def _render_leitor_nf_garantia():
         with c1:
             nome_val = st.text_input("Nome / Razão Social", value=dados["nome_cliente"])
             cpf_val = st.text_input("CPF", value=dados["cpf"])
-            fone_val = st.text_input("Telefone", value=dados["telefone"])
-            end_val = st.text_input("Endereço", value=dados["endereco"])
-            bairro_val = st.text_input("Bairro / Distrito", value=dados["bairro"])
+            fone_val = st.text_input("Fone", value=dados["fone"])
             mun_uf_val = st.text_input("Município / UF", value=mun_uf_padrao)
             cep_val = st.text_input("CEP", value=dados["cep"])
         with c2:
@@ -246,9 +262,7 @@ def _render_leitor_nf_garantia():
                 st.session_state["ultimo_registro_garantia_nf"] = {
                     "nome_cliente": nome_val,
                     "cpf": cpf_val,
-                    "telefone": fone_val,
-                    "endereco": end_val,
-                    "bairro": bairro_val,
+                    "fone": fone_val,
                     "municipio_uf": mun_uf_val,
                     "cep": cep_val,
                     "produto_marca": prod_val,

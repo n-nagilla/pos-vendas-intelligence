@@ -1,18 +1,19 @@
-import re
 import io
+import re
 import pdfplumber
 import streamlit as st
 
 
-def _limpar_espacos(texto: str) -> str:
-    return re.sub(r"[ \t]+", " ", texto or "").strip()
+def _limpar(texto: str) -> str:
+    return re.sub(r"\s+", " ", texto or "").strip()
 
 
 def _extrair_texto_pdf(arquivo_bytes: bytes) -> str:
     partes = []
     with pdfplumber.open(io.BytesIO(arquivo_bytes)) as pdf:
         for pagina in pdf.pages:
-            txt = pagina.extract_text()
+            # layout=True ajuda a preservar colunas e quebras do DANFE
+            txt = pagina.extract_text(layout=True) or pagina.extract_text()
             if txt:
                 partes.append(txt)
     return "\n".join(partes)
@@ -21,65 +22,151 @@ def _extrair_texto_pdf(arquivo_bytes: bytes) -> str:
 def _parsear_nf_garantia(texto: str) -> dict:
     t = texto or ""
 
-    m_cpf = re.search(r"\b(\d{3}\.\d{3}\.\d{3}-\d{2})\b", t)
-    cpf = m_cpf.group(1) if m_cpf else ""
-
-    m_fone = re.search(
-        r"FONE(?:/FAX)?\s*[:\n]?\s*(\(?\d{2}\)?\s*\d{4,5}-?\d{4})",
+    # 1. Isola o bloco DESTINATÁRIO / REMETENTE (antes de CÁLCULO DO IMPOSTO)
+    m_dest = re.search(
+        r"DESTINAT[ÁA]RIO(?:\s*/?\s*REMETENTE)?(.*?)(?:C[ÁA]LCULO\s+DO\s+IMPOSTO|$)",
         t,
+        re.IGNORECASE | re.DOTALL,
+    )
+    bloco_dest = m_dest.group(1) if m_dest else t
+
+    # 2. Isola o bloco PRODUTOS/SERVIÇOS e INFORMAÇÕES COMPLEMENTARES
+    m_prod_bloco = re.search(
+        r"(?:DADOS\s+DOS\s+PRODUTOS|TRATOR\s+AGRICOLA)(.*?)(?:C[ÁA]LCULO\s+DO\s+ISSQN|RESERVADO\s+AO\s+FISCO|$)",
+        t,
+        re.IGNORECASE | re.DOTALL,
+    )
+    bloco_prod = m_prod_bloco.group(1) if m_prod_bloco else t
+
+    # --- CLIENTE (dentro de bloco_dest) ---
+    # Nome: linha logo após "NOME / RAZÃO SOCIAL" (ignorando cabeçalho)
+    nome_cliente = ""
+    linhas_dest = [ _limpar(l) for l in bloco_dest.splitlines() if _limpar(l) ]
+    for idx, linha in enumerate(linhas_dest):
+        if re.search(r"NOME\s*/?\s*RAZ[ÃA]O\s+SOCIAL", linha, re.IGNORECASE):
+            for cand in linhas_dest[idx + 1 : idx + 4]:
+                if not re.search(r"(?:ENDERE[ÇC]O|CNPJ|CPF|INSCRI[ÇC][ÃA]O|DATA\s+DA\s+EMISS)", cand, re.IGNORECASE):
+                    # Se a linha tiver várias colunas separadas por muitos espaços, pega a parte antes de CNPJ/CPF
+                    cand_limpo = re.split(r"\s{2,}|\bCNPJ\b|\bCPF\b", cand)[0].strip(" -:")
+                    if len(cand_limpo) >= 4:
+                        nome_cliente = cand_limpo
+                        break
+            break
+
+    # CPF do destinatário (procura dentro de bloco_dest; se não achar, busca o último CPF do documento)
+    m_cpf = re.search(r"\b(\d{3}\.\d{3}\.\d{3}-\d{2})\b", bloco_dest)
+    if not m_cpf:
+        todos_cpf = re.findall(r"\b(\d{3}\.\d{3}\.\d{3}-\d{2})\b", t)
+        cpf = todos_cpf[-1] if todos_cpf else ""
+    else:
+        cpf = m_cpf.group(1)
+
+    # Telefone do destinatário (dentro de bloco_dest)
+    m_fone = re.search(
+        r"(?:FONE(?:/FAX)?|TELEFONE|CELULAR)\s*[:\-]?\s*(\(?\d{2}\)?\s*\d{4,5}-?\d{4})",
+        bloco_dest,
         re.IGNORECASE,
     )
     telefone = re.sub(r"\D", "", m_fone.group(1)) if m_fone else ""
 
-    m_nome = re.search(
-        r"(?:NOME\s*/?\s*RAZ[ÃA]O\s+SOCIAL|DESTINAT[ÁA]RIO(?:\s+REMETENTE)?)\s*\n+([A-ZÀ-Ú0-9 .\-/]+)",
+    # Endereço do destinatário (prioriza ENDERECO DA INSTALACAO se existir, senão ENDERECO do destinatário)
+    endereco = ""
+    m_end_inst = re.search(
+        r"ENDERE[ÇC][O0]\s+DA\s+INSTALA[ÇC][ÃA][O0]\s*[:\-]?\s*([A-ZÀ-Ú0-9 ./\-]+?)(?:,\s*S/?N|,?\s*BAIRRO|CIDADE|CEP|$)",
         t,
         re.IGNORECASE,
     )
-    nome_cliente = _limpar_espacos(m_nome.group(1)) if m_nome else ""
+    if m_end_inst:
+        endereco = _limpar(m_end_inst.group(1)).rstrip(",")
+    else:
+        for idx, linha in enumerate(linhas_dest):
+            if re.search(r"^ENDERE[ÇC]O\b", linha, re.IGNORECASE):
+                for cand in linhas_dest[idx + 1 : idx + 4]:
+                    if not re.search(r"(?:BAIRRO|MUNIC[ÍI]PIO|CEP|FONE)", cand, re.IGNORECASE):
+                        cand_end = re.split(r"\s{2,}|\bBAIRRO\b|\bCEP\b", cand)[0].strip(" -:")
+                        cand_end = re.sub(r",?\s*S/?N\b|,?\s*SN\b", "", cand_end, flags=re.IGNORECASE).strip(" ,")
+                        if len(cand_end) >= 4:
+                            endereco = cand_end
+                            break
+                break
 
-    m_end = re.search(r"ENDERE[ÇC]O\s*\n+([^\n]+)", t, re.IGNORECASE)
-    endereco = _limpar_espacos(m_end.group(1)) if m_end else ""
-    endereco = re.sub(r",\s*SN\b|,?\s*S/N\b", "", endereco, flags=re.IGNORECASE).strip(" ,")
+    # Bairro / Distrito (dentro de bloco_dest ou dados adicionais)
+    bairro = ""
+    m_bairro_adc = re.search(r"BAIRRO\s*:\s*([A-ZÀ-Ú0-9 /]+?)(?:,|CIDADE|CEP|$)", t, re.IGNORECASE)
+    if m_bairro_adc:
+        bairro = _limpar(m_bairro_adc.group(1)).rstrip(",")
+    else:
+        for idx, linha in enumerate(linhas_dest):
+            if re.search(r"(?:BAIRRO\s*/?\s*DISTRITO|BARRO\s*DIS\s*TRITO)", linha, re.IGNORECASE):
+                for cand in linhas_dest[idx + 1 : idx + 4]:
+                    if not re.search(r"(?:MUNIC[ÍI]PIO|CEP|FONE|ENDERE[ÇC]O)", cand, re.IGNORECASE):
+                        cand_b = re.split(r"\s{2,}|\bCEP\b|\bMUNIC", cand)[0].strip(" -:")
+                        if len(cand_b) >= 3:
+                            bairro = cand_b
+                            break
+                break
 
-    m_bairro = re.search(
-        r"(?:BAIRRO\s*/?\s*DISTRITO|BARRO\s*DIS\s*TRITO)\s*\n+([^\n]+)",
+    # Município / UF (dentro de bloco_dest)
+    municipio = ""
+    uf = ""
+    m_mun_adc = re.search(
+        r"CIDADE\s*:\s*([A-ZÀ-Ú ]+?)(?:\.\s*CEP|,\s*CEP|\s+CEP|$)",
         t,
         re.IGNORECASE,
     )
-    bairro = _limpar_espacos(m_bairro.group(1)) if m_bairro else ""
+    for idx, linha in enumerate(linhas_dest):
+        if re.search(r"^MUNIC[ÍI]PIO\b", linha, re.IGNORECASE):
+            for cand in linhas_dest[idx + 1 : idx + 4]:
+                m_uf = re.search(r"\b([A-Z]{2})\b", cand)
+                if m_uf:
+                    uf = m_uf.group(1).upper()
+                    antes_uf = cand[: m_uf.start()].strip()
+                    antes_uf = re.split(r"\s{2,}", antes_uf)[-1].strip(" -/.,")
+                    if len(antes_uf) >= 2:
+                        municipio = antes_uf
+                    break
+            break
+    if not municipio and m_mun_adc:
+        municipio = _limpar(m_mun_adc.group(1)).rstrip(".")
+    if not uf:
+        m_uf_ma = re.search(r"\bFEIRA NOVA DO MARANHAO\s*[/\-\s]?\s*(MA)\b", t, re.IGNORECASE)
+        if m_uf_ma:
+            uf = m_uf_ma.group(1).upper()
 
-    m_mun_uf = re.search(
-        r"MUNIC[ÍI]PIO\s*\n+([A-ZÀ-Ú ]+?)\s+([A-Z]{2})\b",
-        t,
-        re.IGNORECASE,
-    )
-    municipio = _limpar_espacos(m_mun_uf.group(1)) if m_mun_uf else ""
-    uf = m_mun_uf.group(2).upper() if m_mun_uf else ""
+    # CEP do destinatário (dentro de bloco_dest, evitando o CEP da emitente)
+    cep = ""
+    m_cep_dest = re.search(r"\b(\d{5}-?\d{3})\b", bloco_dest)
+    if m_cep_dest:
+        cep = re.sub(r"\D", "", m_cep_dest.group(1))
+    else:
+        m_cep_adc = re.search(r"CEP\s*:\s*(\d{5}-?\d{3}|\d{8})", t, re.IGNORECASE)
+        if m_cep_adc:
+            cep = re.sub(r"\D", "", m_cep_adc.group(1))
 
-    m_cep = re.search(r"\bCEP\s*\n*(\d{5}-?\d{3}|\d{8})\b", t, re.IGNORECASE)
-    if not m_cep:
-        m_cep = re.search(r"\b(\d{8})\b", t)
-    cep = re.sub(r"\D", "", m_cep.group(1)) if m_cep else ""
+    # --- MÁQUINA / NF ---
+    # Produto / Marca: apenas o modelo do trator + marca, sem valores/impostos/NCM
+    m_trator = re.search(r"\b(TRATOR\s+AGRICOLA\s+[A-Z0-9]+(?:\s+[A-Z0-9]+)*)", bloco_prod, re.IGNORECASE)
+    if not m_trator:
+        m_trator = re.search(r"\b(TRATOR\s+[^\n]+?)(?:\s+\d{8}\b|\s+MARCA:|\n)", bloco_prod, re.IGNORECASE)
+    produto_base = _limpar(m_trator.group(1)).upper() if m_trator else ""
+    # Remove códigos fiscais colados caso existam
+    produto_base = re.sub(r"\s+\d{7,8}\s+\d{3}\s+\d{4}.*$", "", produto_base).strip()
 
+    m_marca = re.search(r"MARCA\s*:\s*([A-Z0-9]+)", bloco_prod, re.IGNORECASE)
+    marca = m_marca.group(1).upper() if m_marca else ""
+    produto_marca = f"{produto_base} ({marca})" if produto_base and marca else (produto_base or marca)
+
+    # Chassi / Monobloco (17 caracteres alfanuméricos, ex.: 9AGT2006KSC023948)
     m_chassi = re.search(r"(?:MONOBLOCO|CHASSI)\s*[:\s]*([A-Z0-9]{17})", t, re.IGNORECASE)
     if not m_chassi:
         m_chassi = re.search(r"\b(9[A-Z0-9]{16})\b", t)
     chassi = m_chassi.group(1).upper() if m_chassi else ""
 
-    m_motor = re.search(
-        r"(?:N\.?\s*MOTOR|N[ÚU]MERO\s+DO\s+MOTOR)\s*[:\s]*([A-Z0-9]+)",
-        t,
-        re.IGNORECASE,
-    )
+    # Nº do Motor
+    m_motor = re.search(r"(?:N\.?\s*MOTOR|N[ÚU]MERO\s+DO\s+MOTOR)\s*[:\s]*([A-Z0-9]+)", t, re.IGNORECASE)
     num_motor = m_motor.group(1).upper() if m_motor else ""
 
-    m_prod = re.search(r"(TRATOR\s+[^\n]+)", t, re.IGNORECASE)
-    m_marca = re.search(r"MARCA\s*:\s*([A-Z0-9]+)", t, re.IGNORECASE)
-    produto_base = _limpar_espacos(m_prod.group(1)) if m_prod else ""
-    marca = m_marca.group(1).upper() if m_marca else ""
-    produto_marca = f"{produto_base} ({marca})" if produto_base and marca else (produto_base or marca)
-
+    # Ano Modelo / Ano Fabricação
     m_anos = re.search(
         r"ANO\s+MODELO\s*[:\s]*(\d{4})\s*(?:/|\s+)?\s*ANO\s+FAB\.?\s*[:\s]*(\d{4})",
         t,
@@ -87,12 +174,14 @@ def _parsear_nf_garantia(texto: str) -> dict:
     )
     ano_modelo_fab = f"{m_anos.group(1)} / {m_anos.group(2)}" if m_anos else ""
 
-    m_data = re.search(r"DATA\s+DA\s+EMISS[ÃA]O\s*\n*(\d{2}/\d{2}/\d{4})", t, re.IGNORECASE)
+    # Data de Emissão da NF (prioriza dentro do bloco do destinatário ou EMISSÃO:)
+    m_data = re.search(r"DATA\s+DA\s+EMISS[ÃA]O[^\d]{0,30}(\d{2}/\d{2}/\d{4})", bloco_dest, re.IGNORECASE)
     if not m_data:
         m_data = re.search(r"EMISS[ÃA]O\s*:\s*(\d{2}/\d{2}/\d{4})", t, re.IGNORECASE)
     data_emissao = m_data.group(1) if m_data else ""
 
-    m_nf = re.search(r"N[°ºr.]*\s*[:\s]*0*(\d{5,9})", t, re.IGNORECASE)
+    # Número da NF-e
+    m_nf = re.search(r"(?:N[°ºr.]*|NF-e)\s*[:\s]*0*(\d{5,9})", t, re.IGNORECASE)
     numero_nf = m_nf.group(1) if m_nf else ""
 
     return {

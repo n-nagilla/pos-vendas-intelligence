@@ -3,6 +3,10 @@ import io
 import re
 import pdfplumber
 import streamlit as st
+from data.db_manager import (
+    carregar_registros_garantia_supabase,
+    salvar_registro_garantia_supabase,
+)
 
 
 def _limpar(texto: str) -> str:
@@ -217,10 +221,7 @@ def _card_bloco(titulo: str, itens: list[tuple[str, str]]):
 
 def _render_leitor_nf_garantia():
     st.markdown("### 📄 Leitura de NF-e para Registro de Garantia")
-    st.caption("Importe o PDF da nota fiscal para pré-preencher os dados do cliente e da máquina.")
-
-    if "registros_garantia_salvos" not in st.session_state:
-        st.session_state["registros_garantia_salvos"] = []
+    st.caption("Importe o PDF da nota fiscal para pré-preencher e gravar os dados do cliente e da máquina no banco em nuvem.")
 
     arquivo = st.file_uploader("Enviar NF-e (PDF)", type=["pdf"], key="nf_garantia_aba08")
     if arquivo is not None:
@@ -271,7 +272,7 @@ def _render_leitor_nf_garantia():
                     anos_val = st.text_input("Ano Modelo / Ano Fabricação", value=dados["ano_modelo_fab"])
                     emissao_val = st.text_input("Data de Emissão da NF", value=dados["data_emissao"])
 
-                confirmar = st.form_submit_button("✅ Confirmar Dados da Garantia", use_container_width=True)
+                confirmar = st.form_submit_button("✅ Confirmar e Salvar no Supabase", use_container_width=True)
                 if confirmar:
                     if not chassi_val or not nome_val:
                         st.error("Preencha ao menos o Nome / Razão Social e o Chassi / Monobloco.")
@@ -289,34 +290,27 @@ def _render_leitor_nf_garantia():
                             "Ano_Modelo_Fab": anos_val,
                             "Emissao_NF": emissao_val,
                         }
-                        st.session_state["ultimo_registro_garantia_nf"] = registro
+                        ok, msg = salvar_registro_garantia_supabase(registro)
+                        if ok:
+                            st.success(f"{msg} (Chassi `{chassi_val}`)")
+                        else:
+                            st.error(msg)
 
-                        lista_atual = st.session_state["registros_garantia_salvos"]
-                        lista_sem_duplicata = [
-                            r for r in lista_atual if r.get("Chassi") != chassi_val
-                        ]
-                        lista_sem_duplicata.insert(0, registro)
-                        st.session_state["registros_garantia_salvos"] = lista_sem_duplicata
-
-                        st.success(f"Registro salvo na sessão para o chassi `{chassi_val}`.")
-
-    salvos = st.session_state.get("registros_garantia_salvos", [])
-    if salvos:
-        st.markdown("#### 💾 Registros Salvos na Sessão")
-        col_info, col_limpar = st.columns([4, 1])
-        with col_info:
-            ultimo = salvos[0]
-            st.info(
-                f"**Último salvo:** {ultimo['Cliente']} | **Chassi:** `{ultimo['Chassi']}` | "
-                f"**Máquina:** {ultimo['Produto_Marca']} | **Emissão:** {ultimo['Emissao_NF']} "
-                f"*(salvo em {ultimo['Confirmado_Em']})*"
-            )
-        with col_limpar:
-            if st.button("🗑️ Limpar Lista", use_container_width=True):
-                st.session_state["registros_garantia_salvos"] = []
-                st.rerun()
-
-        st.dataframe(salvos, use_container_width=True, hide_index=True)
+    # Carrega e exibe sempre os registros persistidos no Supabase
+    st.markdown("#### ☁️ Registros Salvos no Banco (Supabase)")
+    df_salvos = carregar_registros_garantia_supabase()
+    if not df_salvos.empty:
+        ultimo = df_salvos.iloc[0]
+        st.info(
+            f"**Último salvo na nuvem:** {ultimo.get('Cliente', '')} | "
+            f"**Chassi:** `{ultimo.get('Chassi', '')}` | "
+            f"**Máquina:** {ultimo.get('Produto_Marca', '')} | "
+            f"**Emissão:** {ultimo.get('Emissao_NF', '')} "
+            f"*(gravado em {ultimo.get('Confirmado_Em', '')})*"
+        )
+        st.dataframe(df_salvos, use_container_width=True, hide_index=True)
+    else:
+        st.info("Nenhum registro salvo no Supabase ainda.")
 
 
 def render(df):
@@ -326,10 +320,10 @@ def render(df):
     _render_leitor_nf_garantia()
 
     st.markdown("---")
-    st.markdown("### 📋 Registros de Entrega Técnica")
+    st.markdown("### 📋 Registros de Entrega Técnica (Base OS)")
 
     if df is None or df.empty:
-        st.info("Nenhum registro de entrega técnica encontrado.")
+        st.info("Nenhum registro de entrega técnica encontrado na base de OS.")
         return
 
     colunas = [c for c in [

@@ -325,6 +325,65 @@ if usuario_atual == "nagilla":
         v10_carteira_consultora.render(df)
     elif menu_selecionado == "⚠️ 11. Regra de Ouro":
         v11_regra_ouro.render(df)
+
+# =========================================================================
+# FLUXO EXCLUSIVO PARA A FAZENDA BACABA (Pecuária Leiteira)
+# =========================================================================
+elif usuario_atual == "bacaba":
+    st.markdown("""
+        <style>
+            [data-testid="stSidebarNav"] { display: none !important; }
+        </style>
+    """, unsafe_allow_html=True)
+
+    st.title("🐄 VISÃO 360 | Fazenda Bacaba")
+    st.caption("Gestão de Pecuária Leiteira — Rebanho, Produção, Reprodução e Pastos")
+
+    if "menu_bacaba_ativo" not in st.session_state:
+        st.session_state["menu_bacaba_ativo"] = "📊 1. Painel Bacaba"
+
+    lista_bacaba = [
+        "Painel Bacaba",
+        "Rebanho/Categorias",
+        "Produção/Vendas",
+        "Reprodução/Secagem",
+        "Pastos/Nutrição",
+        "Importar Planilha",
+    ]
+
+    with st.sidebar:
+        st.markdown("---")
+        st.markdown("### 🌾 Fazenda Bacaba")
+        for modulo in lista_bacaba:
+            tipo_botao = "primary" if st.session_state["menu_bacaba_ativo"] == modulo else "secondary"
+            if st.button(modulo, use_container_width=True, type=tipo_botao):
+                st.session_state["menu_bacaba_ativo"] = modulo
+                st.rerun()
+        st.markdown("---")
+
+    modulo_ativo = st.session_state["menu_bacaba_ativo"]
+
+    b01 = importlib.import_module("views_bacaba.b01_painel")
+    b02 = importlib.import_module("views_bacaba.b02_rebanho")
+    b03 = importlib.import_module("views_bacaba.b03_producao_vendas")
+    b04 = importlib.import_module("views_bacaba.b04_reproducao_secagem")
+    b05 = importlib.import_module("views_bacaba.b05_pastos_nutricao")
+    b06 = importlib.import_module("views_bacaba.b06_importar_planilha")
+
+    if modulo_ativo == "Painel Bacaba":
+        b01.render()
+    elif modulo_ativo == "Rebanho/Categorias":
+        b02.render()
+    elif modulo_ativo == "Produção/Vendas":
+        b03.render()
+    elif modulo_ativo == "Reprodução/Secagem":
+        b04.render()
+    elif modulo_ativo == "Pastos/Nutrição":
+        b05.render()
+    elif modulo_ativo == "Importar Planilha":
+        b06.render()
+
+
 # =========================================================================
 # FLUXO PARA DEMAIS USUÁRIOS
 # =========================================================================

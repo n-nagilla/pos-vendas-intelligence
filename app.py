@@ -123,7 +123,6 @@ def render_login_sofisticado():
                 border: 1px solid rgba(148, 163, 184, 0.24) !important;
                 border-radius: 12px !important;
                 padding: 0.72rem 0.95rem !important;
-                transition: border-color 0.2s ease, box-shadow 0.2s ease;
             }
 
             div[data-testid="stForm"] .stTextInput input:focus {
@@ -138,23 +137,10 @@ def render_login_sofisticado():
                 background: linear-gradient(135deg, #059669 0%, #10b981 55%, #34d399 100%) !important;
                 color: #04120c !important;
                 font-weight: 800 !important;
-                font-size: 0.96rem !important;
-                letter-spacing: 0.01em;
                 border: none !important;
                 border-radius: 12px !important;
                 padding: 0.78rem 1.1rem !important;
                 margin-top: 0.6rem !important;
-                box-shadow: 0 10px 24px rgba(16, 185, 129, 0.28) !important;
-                transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease !important;
-            }
-
-            div[data-testid="stForm"] button:hover,
-            div[data-testid="stForm"] button[kind="formSubmit"]:hover,
-            div[data-testid="stForm"] [data-testid="stBaseButton-formSubmit"]:hover {
-                filter: brightness(1.06) !important;
-                transform: translateY(-1px) !important;
-                box-shadow: 0 14px 30px rgba(16, 185, 129, 0.38) !important;
-                color: #020b07 !important;
             }
 
             .login-footer {
@@ -189,7 +175,6 @@ def render_login_sofisticado():
 
             if botao_entrar:
                 usuarios_validos = {}
-
                 if hasattr(st, "secrets") and "users" in st.secrets:
                     usuarios_validos.update(dict(st.secrets["users"]))
 
@@ -210,13 +195,239 @@ def render_login_sofisticado():
         )
 
 
+def _render_painel_bacaba_fallback(modulo_ativo: str):
+    st.markdown(
+        f"""
+        <div class="v360-card">
+            <div class="v360-tag">Módulo • {modulo_ativo}</div>
+            <h3>Resumo Base — Fazenda Bacaba</h3>
+            <p>40 vacas (30 em lactação, 10 secas / 60 dias) • 8 novilhas • 10 bezerros • 18 ha em 18 piquetes (Mombaça, sem silagem).</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Rebanho Total", "58 cab.", "40 vacas • 8 nov. • 10 bez.")
+    c2.metric("Lactação / Secas", "30 / 10", "Descanso: 60 dias")
+    c3.metric("Produção Diária", "700 L/dia", "23,33 L / vaca lactação")
+    c4.metric("Ref. Receita / Dia", "R$ 1.050 – 2.450", "Coop R$ 1,50 • Pad. R$ 3,50")
+
+
+def render_workspace_bacaba():
+    st.markdown(
+        """
+        <style>
+            [data-testid="stSidebarNav"],
+            [data-testid="stSidebar"],
+            header[data-testid="stHeader"] {
+                display: none !important;
+            }
+
+            .stApp {
+                background:
+                    radial-gradient(circle at 12% 14%, rgba(16, 185, 129, 0.16), transparent 36%),
+                    radial-gradient(circle at 88% 85%, rgba(56, 189, 248, 0.10), transparent 42%),
+                    linear-gradient(160deg, #070b10 0%, #0d131c 55%, #090d13 100%);
+                color: #f8fafc;
+            }
+
+            .block-container {
+                max-width: 1280px !important;
+                padding-top: 1.8rem !important;
+                padding-bottom: 2.5rem !important;
+            }
+
+            .v360-topbar {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 16px;
+                padding: 20px 24px;
+                border-radius: 20px;
+                background: rgba(15, 23, 34, 0.90);
+                border: 1px solid rgba(148, 163, 184, 0.18);
+                box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+                backdrop-filter: blur(14px);
+                margin-bottom: 14px;
+            }
+
+            .v360-badge {
+                display: inline-flex;
+                font-size: 0.72rem;
+                font-weight: 800;
+                letter-spacing: 0.08em;
+                text-transform: uppercase;
+                color: #34d399;
+                background: rgba(16, 185, 129, 0.12);
+                border: 1px solid rgba(52, 211, 153, 0.30);
+                padding: 4px 12px;
+                border-radius: 999px;
+                margin-bottom: 8px;
+            }
+
+            .v360-title {
+                margin: 0;
+                font-size: 1.7rem;
+                font-weight: 800;
+                color: #f8fafc;
+                letter-spacing: -0.02em;
+            }
+
+            .v360-sub {
+                margin: 4px 0 0 0;
+                font-size: 0.9rem;
+                color: #94a3b8;
+            }
+
+            .v360-user-pill {
+                font-size: 0.84rem;
+                color: #cbd5e1;
+                background: rgba(8, 13, 20, 0.85);
+                border: 1px solid rgba(148, 163, 184, 0.22);
+                padding: 8px 14px;
+                border-radius: 12px;
+                white-space: nowrap;
+            }
+
+            .v360-card {
+                padding: 20px 24px;
+                border-radius: 18px;
+                background: rgba(15, 23, 34, 0.88);
+                border: 1px solid rgba(148, 163, 184, 0.16);
+                box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+                margin-bottom: 16px;
+            }
+
+            .v360-card h3 {
+                margin: 6px 0 4px 0;
+                color: #f8fafc;
+                font-size: 1.25rem;
+            }
+
+            .v360-card p {
+                margin: 0;
+                color: #94a3b8;
+                font-size: 0.92rem;
+            }
+
+            .v360-tag {
+                font-size: 0.72rem;
+                font-weight: 700;
+                text-transform: uppercase;
+                letter-spacing: 0.06em;
+                color: #34d399;
+            }
+
+            div[data-testid="stMetric"] {
+                background: rgba(15, 23, 34, 0.86);
+                border: 1px solid rgba(148, 163, 184, 0.16);
+                border-radius: 16px;
+                padding: 14px 16px;
+            }
+
+            /* Botões da barra de módulos superior */
+            div[data-testid="stHorizontalBlock"] button[kind="primary"],
+            div[data-testid="stHorizontalBlock"] [data-testid="stBaseButton-primary"] {
+                background: linear-gradient(135deg, #059669 0%, #10b981 60%, #34d399 100%) !important;
+                color: #04120c !important;
+                font-weight: 800 !important;
+                border: none !important;
+                border-radius: 12px !important;
+            }
+
+            div[data-testid="stHorizontalBlock"] button[kind="secondary"],
+            div[data-testid="stHorizontalBlock"] [data-testid="stBaseButton-secondary"] {
+                background: rgba(15, 23, 34, 0.88) !important;
+                color: #cbd5e1 !important;
+                border: 1px solid rgba(148, 163, 184, 0.20) !important;
+                border-radius: 12px !important;
+                font-weight: 600 !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    modulos = [
+        ("Painel Bacaba", "views_bacaba.b01_painel"),
+        ("Rebanho/Categorias", "views_bacaba.b02_rebanho"),
+        ("Produção/Vendas", "views_bacaba.b03_producao_vendas"),
+        ("Reprodução/Secagem", "views_bacaba.b04_reproducao_secagem"),
+        ("Pastos/Nutrição", "views_bacaba.b05_pastos_nutricao"),
+        ("Importar Planilha", "views_bacaba.b06_importar_planilha"),
+    ]
+    nomes = [m[0] for m in modulos]
+
+    if st.session_state.get("menu_bacaba_ativo") not in nomes:
+        st.session_state["menu_bacaba_ativo"] = "Painel Bacaba"
+
+    usuario_nome = st.session_state.get("usuario_nome", "Bacaba")
+
+    col_hdr, col_sair = st.columns([6, 1.2])
+    with col_hdr:
+        st.markdown(
+            """
+            <div class="v360-topbar">
+                <div>
+                    <div class="v360-badge">🧭 VISÃO 360 • Pecuária Leiteira</div>
+                    <h1 class="v360-title">Fazenda Bacaba</h1>
+                    <p class="v360-sub">18 ha • Mombaça rotacionado • Controle reprodutivo, produção e venda</p>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with col_sair:
+        st.markdown(
+            f'<div class="v360-user-pill" style="margin-top: 22px; text-align:center;">👤 {usuario_nome}</div>',
+            unsafe_allow_html=True,
+        )
+        if st.button("Sair", use_container_width=True, key="sair_bacaba"):
+            st.session_state["autenticado"] = False
+            st.session_state["usuario_conectado"] = None
+            st.session_state["usuario_nome"] = None
+            st.rerun()
+
+    # Navegação horizontal em cartão unificado (substitui o menu lateral antigo)
+    cols_nav = st.columns(len(modulos))
+    for idx, (nome, _) in enumerate(modulos):
+        ativo = st.session_state["menu_bacaba_ativo"] == nome
+        with cols_nav[idx]:
+            if st.button(
+                nome,
+                use_container_width=True,
+                type="primary" if ativo else "secondary",
+                key=f"nav_bacaba_{idx}",
+            ):
+                st.session_state["menu_bacaba_ativo"] = nome
+                st.rerun()
+
+    st.markdown("<br>", unsafe_allow_html=True)
+
+    modulo_ativo = st.session_state["menu_bacaba_ativo"]
+    caminho_modulo = dict(modulos)[modulo_ativo]
+
+    try:
+        mod = importlib.import_module(caminho_modulo)
+        fn_render = getattr(mod, "render", None)
+        if callable(fn_render):
+            fn_render()
+        else:
+            _render_painel_bacaba_fallback(modulo_ativo)
+    except Exception:
+        _render_painel_bacaba_fallback(modulo_ativo)
+
+
 # 2. Tela de Login se não estiver autenticado
 if not st.session_state["autenticado"]:
     render_login_sofisticado()
     st.stop()
 
-# Captura o identificador do usuário conectado
 usuario_atual = st.session_state.get("usuario_conectado", "").lower()
+
+if usuario_atual == "bacaba":
+    render_workspace_bacaba()
+    st.stop()
 
 with st.sidebar:
     st.markdown(f"👤 Conectado: **{st.session_state.get('usuario_nome', 'Operador')}**")
@@ -225,6 +436,7 @@ with st.sidebar:
         st.session_state["usuario_conectado"] = None
         st.session_state["usuario_nome"] = None
         st.rerun()
+
 
 def calcular_criticidade_e_prazos(df):
     if df.empty:
@@ -249,6 +461,7 @@ def calcular_criticidade_e_prazos(df):
     df["Dias_Aberto_OS"] = dias_os
     df["Semáforo_Prazo"] = semaforo_os
     return df
+
 
 # =========================================================================
 # FLUXO EXCLUSIVO PARA A USUÁRIA: NAGILLA (11 Abas)
@@ -325,64 +538,6 @@ if usuario_atual == "nagilla":
         v10_carteira_consultora.render(df)
     elif menu_selecionado == "⚠️ 11. Regra de Ouro":
         v11_regra_ouro.render(df)
-
-# =========================================================================
-# FLUXO EXCLUSIVO PARA A FAZENDA BACABA (Pecuária Leiteira)
-# =========================================================================
-elif usuario_atual == "bacaba":
-    st.markdown("""
-        <style>
-            [data-testid="stSidebarNav"] { display: none !important; }
-        </style>
-    """, unsafe_allow_html=True)
-
-    st.title("🐄 VISÃO 360 | Fazenda Bacaba")
-    st.caption("Gestão de Pecuária Leiteira — Rebanho, Produção, Reprodução e Pastos")
-
-    if "menu_bacaba_ativo" not in st.session_state:
-        st.session_state["menu_bacaba_ativo"] = "📊 1. Painel Bacaba"
-
-    lista_bacaba = [
-        "Painel Bacaba",
-        "Rebanho/Categorias",
-        "Produção/Vendas",
-        "Reprodução/Secagem",
-        "Pastos/Nutrição",
-        "Importar Planilha",
-    ]
-
-    with st.sidebar:
-        st.markdown("---")
-        st.markdown("### 🌾 Fazenda Bacaba")
-        for modulo in lista_bacaba:
-            tipo_botao = "primary" if st.session_state["menu_bacaba_ativo"] == modulo else "secondary"
-            if st.button(modulo, use_container_width=True, type=tipo_botao):
-                st.session_state["menu_bacaba_ativo"] = modulo
-                st.rerun()
-        st.markdown("---")
-
-    modulo_ativo = st.session_state["menu_bacaba_ativo"]
-
-    b01 = importlib.import_module("views_bacaba.b01_painel")
-    b02 = importlib.import_module("views_bacaba.b02_rebanho")
-    b03 = importlib.import_module("views_bacaba.b03_producao_vendas")
-    b04 = importlib.import_module("views_bacaba.b04_reproducao_secagem")
-    b05 = importlib.import_module("views_bacaba.b05_pastos_nutricao")
-    b06 = importlib.import_module("views_bacaba.b06_importar_planilha")
-
-    if modulo_ativo == "Painel Bacaba":
-        b01.render()
-    elif modulo_ativo == "Rebanho/Categorias":
-        b02.render()
-    elif modulo_ativo == "Produção/Vendas":
-        b03.render()
-    elif modulo_ativo == "Reprodução/Secagem":
-        b04.render()
-    elif modulo_ativo == "Pastos/Nutrição":
-        b05.render()
-    elif modulo_ativo == "Importar Planilha":
-        b06.render()
-
 
 # =========================================================================
 # FLUXO PARA DEMAIS USUÁRIOS

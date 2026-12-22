@@ -1,30 +1,14 @@
-import streamlit as st
 import hmac
+import importlib
 import pandas as pd
 import plotly.express as px
+import streamlit as st
 from datetime import datetime
-import importlib
-
-# Carrega os módulos da pasta views de forma segura (ignorando restrição de nomes com números)
-v01_painel_coordenadora = importlib.import_module("views.01_painel_coordenadora")
-v02_carteira_os = importlib.import_module("views.02_carteira_os")
-v03_processos_prazos = importlib.import_module("views.03_processos_prazos")
-v04_controle_pecas = importlib.import_module("views.04_controle_pecas")
-v05_controle_fabrica = importlib.import_module("views.05_controle_fabrica")
-v06_devolucao_pecas = importlib.import_module("views.06_devolucao_pecas")
-v07_campanhas_campo = importlib.import_module("views.07_campanhas_campo")
-v08_entrega_tecnica = importlib.import_module("views.08_entrega_tecnica")
-v09_acoes_coordenadora = importlib.import_module("views.09_acoes_coordenadora")
-v10_carteira_consultora = importlib.import_module("views.10_carteira_consultora")
-v11_regra_ouro = importlib.import_module("views.11_regra_ouro")
-
-# Importações dos módulos de banco
-from data.db_manager import carregar_dados_gestao, sincronizar_excel_com_db, atualizar_os_completa
 
 st.set_page_config(
     page_title="VISÃO 360",
     page_icon="🧭",
-    layout="wide"
+    layout="wide",
 )
 
 # 1. Trava inicial de sessão
@@ -32,7 +16,13 @@ if "autenticado" not in st.session_state:
     st.session_state["autenticado"] = False
 
 
-def render_login_sofisticado():
+def _limpar_sessao():
+    st.session_state["autenticado"] = False
+    st.session_state["usuario_conectado"] = None
+    st.session_state["usuario_nome"] = None
+
+
+def render_login_visao_360():
     st.markdown(
         """
         <style>
@@ -184,7 +174,6 @@ def render_login_sofisticado():
                     st.session_state["autenticado"] = True
                     st.session_state["usuario_conectado"] = input_usuario.lower()
                     st.session_state["usuario_nome"] = input_usuario.capitalize()
-                    st.success("✅ Acesso autorizado!")
                     st.rerun()
                 else:
                     st.error("❌ Usuário ou senha incorretos.")
@@ -195,127 +184,82 @@ def render_login_sofisticado():
         )
 
 
-def _render_painel_bacaba_fallback(modulo_ativo: str):
-    st.markdown(
-        f"""
-        <div class="v360-card">
-            <div class="v360-tag">Módulo • {modulo_ativo}</div>
-            <h3>Resumo Base — Fazenda Bacaba</h3>
-            <p>40 vacas (30 em lactação, 10 secas / 60 dias) • 8 novilhas • 10 bezerros • 18 ha em 18 piquetes (Mombaça, sem silagem).</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Rebanho Total", "58 cab.", "40 vacas • 8 nov. • 10 bez.")
-    c2.metric("Lactação / Secas", "30 / 10", "Descanso: 60 dias")
-    c3.metric("Produção Diária", "700 L/dia", "23,33 L / vaca lactação")
-    c4.metric("Ref. Receita / Dia", "R$ 1.050 – 2.450", "Coop R$ 1,50 • Pad. R$ 3,50")
-
-
-def render_workspace_bacaba():
+def _aplicar_estilo_workspace_sidebar():
+    # Mantém o header/botão da sidebar visível para o menu retrátil funcionar no celular
     st.markdown(
         """
         <style>
-            [data-testid="stSidebarNav"],
-            [data-testid="stSidebar"],
-            header[data-testid="stHeader"] {
-                display: none !important;
-            }
+            [data-testid="stSidebarNav"] { display: none !important; }
 
             .stApp {
                 background:
-                    radial-gradient(circle at 12% 14%, rgba(16, 185, 129, 0.16), transparent 36%),
-                    radial-gradient(circle at 88% 85%, rgba(56, 189, 248, 0.10), transparent 42%),
+                    radial-gradient(circle at 12% 14%, rgba(16, 185, 129, 0.14), transparent 36%),
+                    radial-gradient(circle at 88% 85%, rgba(56, 189, 248, 0.08), transparent 42%),
                     linear-gradient(160deg, #070b10 0%, #0d131c 55%, #090d13 100%);
                 color: #f8fafc;
             }
 
-            .block-container {
-                max-width: 1280px !important;
-                padding-top: 1.8rem !important;
-                padding-bottom: 2.5rem !important;
+            section[data-testid="stSidebar"] {
+                background: rgba(11, 17, 25, 0.96) !important;
+                border-right: 1px solid rgba(148, 163, 184, 0.15) !important;
             }
 
-            .v360-topbar {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                gap: 16px;
-                padding: 20px 24px;
-                border-radius: 20px;
-                background: rgba(15, 23, 34, 0.90);
-                border: 1px solid rgba(148, 163, 184, 0.18);
-                box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-                backdrop-filter: blur(14px);
-                margin-bottom: 14px;
+            .v360-brand-card {
+                padding: 14px 16px;
+                border-radius: 16px;
+                background: rgba(16, 185, 129, 0.10);
+                border: 1px solid rgba(52, 211, 153, 0.28);
+                margin: 10px 0 14px 0;
             }
 
-            .v360-badge {
-                display: inline-flex;
-                font-size: 0.72rem;
+            .v360-brand-tag {
+                font-size: 0.70rem;
                 font-weight: 800;
                 letter-spacing: 0.08em;
                 text-transform: uppercase;
                 color: #34d399;
-                background: rgba(16, 185, 129, 0.12);
-                border: 1px solid rgba(52, 211, 153, 0.30);
-                padding: 4px 12px;
-                border-radius: 999px;
-                margin-bottom: 8px;
             }
 
-            .v360-title {
-                margin: 0;
-                font-size: 1.7rem;
-                font-weight: 800;
-                color: #f8fafc;
-                letter-spacing: -0.02em;
-            }
-
-            .v360-sub {
-                margin: 4px 0 0 0;
-                font-size: 0.9rem;
-                color: #94a3b8;
-            }
-
-            .v360-user-pill {
-                font-size: 0.84rem;
-                color: #cbd5e1;
-                background: rgba(8, 13, 20, 0.85);
-                border: 1px solid rgba(148, 163, 184, 0.22);
-                padding: 8px 14px;
-                border-radius: 12px;
-                white-space: nowrap;
-            }
-
-            .v360-card {
-                padding: 20px 24px;
-                border-radius: 18px;
-                background: rgba(15, 23, 34, 0.88);
-                border: 1px solid rgba(148, 163, 184, 0.16);
-                box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
-                margin-bottom: 16px;
-            }
-
-            .v360-card h3 {
-                margin: 6px 0 4px 0;
-                color: #f8fafc;
-                font-size: 1.25rem;
-            }
-
-            .v360-card p {
-                margin: 0;
-                color: #94a3b8;
-                font-size: 0.92rem;
-            }
-
-            .v360-tag {
-                font-size: 0.72rem;
+            .v360-brand-title {
+                font-size: 1.04rem;
                 font-weight: 700;
-                text-transform: uppercase;
-                letter-spacing: 0.06em;
-                color: #34d399;
+                color: #f8fafc;
+                margin-top: 2px;
+            }
+
+            .v360-brand-sub {
+                font-size: 0.78rem;
+                color: #94a3b8;
+                margin-top: 2px;
+            }
+
+            section[data-testid="stSidebar"] button[kind="secondary"],
+            section[data-testid="stSidebar"] [data-testid="stBaseButton-secondary"] {
+                width: 100%;
+                justify-content: flex-start !important;
+                text-align: left !important;
+                background: rgba(17, 25, 36, 0.82) !important;
+                color: #cbd5e1 !important;
+                border: 1px solid rgba(148, 163, 184, 0.16) !important;
+                border-radius: 12px !important;
+                padding: 0.62rem 0.9rem !important;
+                font-weight: 600 !important;
+                margin-bottom: 4px !important;
+            }
+
+            section[data-testid="stSidebar"] button[kind="primary"],
+            section[data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {
+                width: 100%;
+                justify-content: flex-start !important;
+                text-align: left !important;
+                background: linear-gradient(135deg, #059669 0%, #10b981 60%, #34d399 100%) !important;
+                color: #04120c !important;
+                border: none !important;
+                border-radius: 12px !important;
+                padding: 0.66rem 0.95rem !important;
+                font-weight: 800 !important;
+                margin-bottom: 4px !important;
+                box-shadow: 0 10px 22px rgba(16, 185, 129, 0.25) !important;
             }
 
             div[data-testid="stMetric"] {
@@ -324,88 +268,68 @@ def render_workspace_bacaba():
                 border-radius: 16px;
                 padding: 14px 16px;
             }
-
-            /* Botões da barra de módulos superior */
-            div[data-testid="stHorizontalBlock"] button[kind="primary"],
-            div[data-testid="stHorizontalBlock"] [data-testid="stBaseButton-primary"] {
-                background: linear-gradient(135deg, #059669 0%, #10b981 60%, #34d399 100%) !important;
-                color: #04120c !important;
-                font-weight: 800 !important;
-                border: none !important;
-                border-radius: 12px !important;
-            }
-
-            div[data-testid="stHorizontalBlock"] button[kind="secondary"],
-            div[data-testid="stHorizontalBlock"] [data-testid="stBaseButton-secondary"] {
-                background: rgba(15, 23, 34, 0.88) !important;
-                color: #cbd5e1 !important;
-                border: 1px solid rgba(148, 163, 184, 0.20) !important;
-                border-radius: 12px !important;
-                font-weight: 600 !important;
-            }
         </style>
         """,
         unsafe_allow_html=True,
     )
 
-    modulos = [
-        ("Painel Bacaba", "views_bacaba.b01_painel"),
-        ("Rebanho/Categorias", "views_bacaba.b02_rebanho"),
-        ("Produção/Vendas", "views_bacaba.b03_producao_vendas"),
-        ("Reprodução/Secagem", "views_bacaba.b04_reproducao_secagem"),
-        ("Pastos/Nutrição", "views_bacaba.b05_pastos_nutricao"),
-        ("Importar Planilha", "views_bacaba.b06_importar_planilha"),
+
+def _render_fallback_bacaba(modulo_ativo: str, erro: Exception | None = None):
+    st.warning(f"Módulo **{modulo_ativo}** em ajuste ou sem função `render()`.")
+    if erro is not None:
+        st.caption(f"Detalhe técnico: {type(erro).__name__}: {erro}")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Rebanho Ref.", "58 cab.", "40 vacas • 8 nov. • 10 bez.")
+    c2.metric("Lactação / Secas", "30 / 10", "Descanso: 60 dias")
+    c3.metric("Produção Ref.", "700 L/dia", "4h e 16h • Mombaça")
+    c4.metric("Preço Ref.", "R$ 1,50 – 3,50", "Coop / Padaria")
+
+
+def render_workspace_bacaba():
+    _aplicar_estilo_workspace_sidebar()
+
+    modulos_bacaba = [
+        ("1. Painel do Rebanho", "views_bacaba.b01_painel"),
+        ("2. Cadastro do Rebanho", "views_bacaba.b02_rebanho"),
+        ("3. Produção & Vendas", "views_bacaba.b03_producao_vendas"),
+        ("4. Reprodução & Secagem", "views_bacaba.b04_reproducao_secagem"),
+        ("5. Pastos & Nutrição", "views_bacaba.b05_pastos_nutricao"),
+        ("6. Descarte & Abate", "views_bacaba.b06_descarte"),
     ]
-    nomes = [m[0] for m in modulos]
+    nomes = [m[0] for m in modulos_bacaba]
 
     if st.session_state.get("menu_bacaba_ativo") not in nomes:
-        st.session_state["menu_bacaba_ativo"] = "Painel Bacaba"
+        st.session_state["menu_bacaba_ativo"] = nomes[0]
 
-    usuario_nome = st.session_state.get("usuario_nome", "Bacaba")
-
-    col_hdr, col_sair = st.columns([6, 1.2])
-    with col_hdr:
+    with st.sidebar:
         st.markdown(
-            """
-            <div class="v360-topbar">
-                <div>
-                    <div class="v360-badge">🧭 VISÃO 360 • Pecuária Leiteira</div>
-                    <h1 class="v360-title">Fazenda Bacaba</h1>
-                    <p class="v360-sub">18 ha • Mombaça rotacionado • Controle reprodutivo, produção e venda</p>
-                </div>
+            f"""
+            <div class="v360-brand-card">
+                <div class="v360-brand-tag">🧭 VISÃO 360</div>
+                <div class="v360-brand-title">Fazenda Bacaba</div>
+                <div class="v360-brand-sub">Usuário: {st.session_state.get("usuario_nome", "Bacaba")}</div>
             </div>
             """,
             unsafe_allow_html=True,
         )
-    with col_sair:
-        st.markdown(
-            f'<div class="v360-user-pill" style="margin-top: 22px; text-align:center;">👤 {usuario_nome}</div>',
-            unsafe_allow_html=True,
-        )
-        if st.button("Sair", use_container_width=True, key="sair_bacaba"):
-            st.session_state["autenticado"] = False
-            st.session_state["usuario_conectado"] = None
-            st.session_state["usuario_nome"] = None
-            st.rerun()
-
-    # Navegação horizontal em cartão unificado (substitui o menu lateral antigo)
-    cols_nav = st.columns(len(modulos))
-    for idx, (nome, _) in enumerate(modulos):
-        ativo = st.session_state["menu_bacaba_ativo"] == nome
-        with cols_nav[idx]:
+        for nome in nomes:
+            ativo = st.session_state["menu_bacaba_ativo"] == nome
             if st.button(
                 nome,
                 use_container_width=True,
                 type="primary" if ativo else "secondary",
-                key=f"nav_bacaba_{idx}",
+                key=f"nav_bacaba_{nome}",
             ):
                 st.session_state["menu_bacaba_ativo"] = nome
                 st.rerun()
 
-    st.markdown("<br>", unsafe_allow_html=True)
+        st.markdown("---")
+        if st.button("🚪 Encerrar Sessão", use_container_width=True, key="logout_bacaba"):
+            _limpar_sessao()
+            st.rerun()
 
     modulo_ativo = st.session_state["menu_bacaba_ativo"]
-    caminho_modulo = dict(modulos)[modulo_ativo]
+    caminho_modulo = dict(modulos_bacaba)[modulo_ativo]
 
     try:
         mod = importlib.import_module(caminho_modulo)
@@ -413,29 +337,9 @@ def render_workspace_bacaba():
         if callable(fn_render):
             fn_render()
         else:
-            _render_painel_bacaba_fallback(modulo_ativo)
-    except Exception:
-        _render_painel_bacaba_fallback(modulo_ativo)
-
-
-# 2. Tela de Login se não estiver autenticado
-if not st.session_state["autenticado"]:
-    render_login_sofisticado()
-    st.stop()
-
-usuario_atual = st.session_state.get("usuario_conectado", "").lower()
-
-if usuario_atual == "bacaba":
-    render_workspace_bacaba()
-    st.stop()
-
-with st.sidebar:
-    st.markdown(f"👤 Conectado: **{st.session_state.get('usuario_nome', 'Operador')}**")
-    if st.button("🚪 Encerrar Sessão", use_container_width=True):
-        st.session_state["autenticado"] = False
-        st.session_state["usuario_conectado"] = None
-        st.session_state["usuario_nome"] = None
-        st.rerun()
+            _render_fallback_bacaba(modulo_ativo)
+    except Exception as exc:
+        _render_fallback_bacaba(modulo_ativo, exc)
 
 
 def calcular_criticidade_e_prazos(df):
@@ -463,15 +367,22 @@ def calcular_criticidade_e_prazos(df):
     return df
 
 
-# =========================================================================
-# FLUXO EXCLUSIVO PARA A USUÁRIA: NAGILLA (11 Abas)
-# =========================================================================
-if usuario_atual == "nagilla":
-    st.markdown("""
-        <style>
-            [data-testid="stSidebarNav"] { display: none !important; }
-        </style>
-    """, unsafe_allow_html=True)
+def render_workspace_nagilla():
+    _aplicar_estilo_workspace_sidebar()
+
+    from data.db_manager import carregar_dados_gestao, sincronizar_excel_com_db
+
+    v01 = importlib.import_module("views.01_painel_coordenadora")
+    v02 = importlib.import_module("views.02_carteira_os")
+    v03 = importlib.import_module("views.03_processos_prazos")
+    v04 = importlib.import_module("views.04_controle_pecas")
+    v05 = importlib.import_module("views.05_controle_fabrica")
+    v06 = importlib.import_module("views.06_devolucao_pecas")
+    v07 = importlib.import_module("views.07_campanhas_campo")
+    v08 = importlib.import_module("views.08_entrega_tecnica")
+    v09 = importlib.import_module("views.09_acoes_coordenadora")
+    v10 = importlib.import_module("views.10_carteira_consultora")
+    v11 = importlib.import_module("views.11_regra_ouro")
 
     st.title("🧭 VISÃO 360")
     st.caption("Painel de Controle e Acompanhamento")
@@ -487,71 +398,58 @@ if usuario_atual == "nagilla":
     if not df.empty:
         df = calcular_criticidade_e_prazos(df)
 
-    if "menu_garantia_ativo" not in st.session_state:
-        st.session_state["menu_garantia_ativo"] = "🚦 1. Painel da Coordenadora"
-
     lista_modulos = [
-        "🚦 1. Painel da Coordenadora",
-        "📋 2. Carteira de O.S.",
-        "⏱️ 3. Processos & Prazos",
-        "📦 4. Controle de Peças",
-        "💰 5. Controle Fábrica",
-        "📦 6. Devolução de Peças",
-        "🚜 7. Campanhas de Campo",
-        "📑 8. Entrega Técnica",
-        "🔴 9. Ações da Coordenadora",
-        "👥 10. Carteira da Consultora",
-        "⚠️ 11. Regra de Ouro"
+        ("🚦 1. Painel da Coordenadora", v01),
+        ("📋 2. Carteira de O.S.", v02),
+        ("⏱️ 3. Processos & Prazos", v03),
+        ("📦 4. Controle de Peças", v04),
+        ("💰 5. Controle Fábrica", v05),
+        ("📦 6. Devolução de Peças", v06),
+        ("🚜 7. Campanhas de Campo", v07),
+        ("📑 8. Entrega Técnica", v08),
+        ("🔴 9. Ações da Coordenadora", v09),
+        ("👥 10. Carteira da Consultora", v10),
+        ("⚠️ 11. Regra de Ouro", v11),
     ]
+    nomes = [m[0] for m in lista_modulos]
+
+    if st.session_state.get("menu_garantia_ativo") not in nomes:
+        st.session_state["menu_garantia_ativo"] = nomes[0]
 
     with st.sidebar:
+        st.markdown(f"👤 Conectado: **{st.session_state.get('usuario_nome', 'Operador')}**")
+        if st.button("🚪 Encerrar Sessão", use_container_width=True):
+            _limpar_sessao()
+            st.rerun()
         st.markdown("---")
         st.markdown("### 📌 Módulos de Gestão")
-        for modulo in lista_modulos:
-            tipo_botao = "primary" if st.session_state["menu_garantia_ativo"] == modulo else "secondary"
-            if st.button(modulo, use_container_width=True, type=tipo_botao):
+        for modulo, _ in lista_modulos:
+            ativo = st.session_state["menu_garantia_ativo"] == modulo
+            if st.button(modulo, use_container_width=True, type="primary" if ativo else "secondary"):
                 st.session_state["menu_garantia_ativo"] = modulo
                 st.rerun()
-        st.markdown("---")
 
-    menu_selecionado = st.session_state["menu_garantia_ativo"]
+    modulo_dict = dict(lista_modulos)
+    modulo_dict[st.session_state["menu_garantia_ativo"]].render(df)
 
-    if menu_selecionado == "🚦 1. Painel da Coordenadora":
-        v01_painel_coordenadora.render(df)
-    elif menu_selecionado == "📋 2. Carteira de O.S.":
-        v02_carteira_os.render(df)
-    elif menu_selecionado == "⏱️ 3. Processos & Prazos":
-        v03_processos_prazos.render(df)
-    elif menu_selecionado == "📦 4. Controle de Peças":
-        v04_controle_pecas.render(df)
-    elif menu_selecionado == "💰 5. Controle Fábrica":
-        v05_controle_fabrica.render(df)
-    elif menu_selecionado == "📦 6. Devolução de Peças":
-        v06_devolucao_pecas.render(df)
-    elif menu_selecionado == "🚜 7. Campanhas de Campo":
-        v07_campanhas_campo.render(df)
-    elif menu_selecionado == "📑 8. Entrega Técnica":
-        v08_entrega_tecnica.render(df)
-    elif menu_selecionado == "🔴 9. Ações da Coordenadora":
-        v09_acoes_coordenadora.render(df)
-    elif menu_selecionado == "👥 10. Carteira da Consultora":
-        v10_carteira_consultora.render(df)
-    elif menu_selecionado == "⚠️ 11. Regra de Ouro":
-        v11_regra_ouro.render(df)
 
-# =========================================================================
-# FLUXO PARA DEMAIS USUÁRIOS
-# =========================================================================
-else:
-    from data.repository import obter_dados_ativos
+def render_workspace_padrao():
+    _aplicar_estilo_workspace_sidebar()
+
     from analytics.indicators import MetricasFinanceiras
     from components.navbar import renderizar_filtros_superiores
+    from data.repository import obter_dados_ativos
+
+    with st.sidebar:
+        st.markdown(f"👤 Conectado: **{st.session_state.get('usuario_nome', 'Operador')}**")
+        if st.button("🚪 Encerrar Sessão", use_container_width=True):
+            _limpar_sessao()
+            st.rerun()
 
     st.title("🧭 VISÃO 360")
     st.caption("Visão Consolidada de Custos e Despesas Operacionais")
 
     df_completo = obter_dados_ativos()
-
     if df_completo.empty:
         st.error("Planilha padrão não encontrada em `data/raw/` ou sem dados válidos.")
         st.stop()
@@ -569,25 +467,23 @@ else:
     c2.metric(
         "👥 Despesas Pessoal",
         fmt_brl(kpis["total_pessoal"]),
-        delta=f"{(kpis['total_pessoal']/kpis['total']*100):.1f}% do total" if kpis["total"] > 0 else None
+        delta=f"{(kpis['total_pessoal']/kpis['total']*100):.1f}% do total" if kpis["total"] > 0 else None,
     )
     c3.metric(
         "🏢 Administrativo",
         fmt_brl(kpis["total_adm"]),
-        delta=f"{(kpis['total_adm']/kpis['total']*100):.1f}% do total" if kpis["total"] > 0 else None
+        delta=f"{(kpis['total_adm']/kpis['total']*100):.1f}% do total" if kpis["total"] > 0 else None,
     )
     c4.metric(
         "🚜 Vendas / Campo",
         fmt_brl(kpis["total_vendas"]),
-        delta=f"{(kpis['total_vendas']/kpis['total']*100):.1f}% do total" if kpis["total"] > 0 else None
+        delta=f"{(kpis['total_vendas']/kpis['total']*100):.1f}% do total" if kpis["total"] > 0 else None,
     )
-
-    st.markdown("<br>", unsafe_allow_html=True)
 
     tab_visao, tab_ofensores, tab_matriz = st.tabs([
         "📈 Evolução & Tendência",
         "🚨 Ranking de Ofensores (Top 10)",
-        "📋 Visão DRE Matricial"
+        "📋 Visão DRE Matricial",
     ])
 
     with tab_visao:
@@ -602,11 +498,8 @@ else:
                 markers=True,
                 title="Evolução Mensal por Categoria DRE",
                 template="plotly_dark",
-                labels={"Valor_Liquido": "Valor (R$)", "Competencia": "Mês"}
             )
-            fig_evo.update_layout(hovermode="x unified", legend=dict(orientation="h", y=-0.2))
             st.plotly_chart(fig_evo, use_container_width=True)
-
         with col_g2:
             col_loja = "Unidade_Completa" if "Unidade_Completa" in df_filtrado.columns else (
                 "Empresa_NomeFantasia" if "Empresa_NomeFantasia" in df_filtrado.columns else "Filial"
@@ -618,12 +511,11 @@ else:
                 values="Valor_Liquido",
                 hole=0.45,
                 title="Distribuição por Loja",
-                template="plotly_dark"
+                template="plotly_dark",
             )
             st.plotly_chart(fig_pie, use_container_width=True)
 
     with tab_ofensores:
-        st.subheader("Contas que Mais Pressionam o Custo")
         df_top = MetricasFinanceiras.ranking_ofensores(df_filtrado, top_n=10)
         fig_bar = px.bar(
             df_top,
@@ -633,25 +525,38 @@ else:
             color="Dre",
             text_auto=".2s",
             title="Top 10 Contas com Maior Desembolso",
-            template="plotly_dark"
+            template="plotly_dark",
         )
         fig_bar.update_layout(yaxis=dict(autorange="reversed"))
         st.plotly_chart(fig_bar, use_container_width=True)
 
     with tab_matriz:
-        st.subheader("Matriz Dinâmica (Contas x Meses)")
         col_mes = "Mes_Ano" if "Mes_Ano" in df_filtrado.columns else "Lancamento_Mes"
         pivot = df_filtrado.pivot_table(
             index=["Dre", "Conta"],
             columns=col_mes,
             values="Valor_Liquido",
             aggfunc="sum",
-            fill_value=0
+            fill_value=0,
         )
         pivot["TOTAL"] = pivot.sum(axis=1)
         pivot = pivot.sort_values(by="TOTAL", ascending=False)
-
         st.dataframe(
             pivot.style.format(fmt_brl).background_gradient(cmap="Reds", subset=["TOTAL"]),
-            use_container_width=True
+            use_container_width=True,
         )
+
+
+# 2. Tela de Login se não estiver autenticado
+if not st.session_state["autenticado"]:
+    render_login_visao_360()
+    st.stop()
+
+usuario_atual = st.session_state.get("usuario_conectado", "").lower()
+
+if usuario_atual == "bacaba":
+    render_workspace_bacaba()
+elif usuario_atual == "nagilla":
+    render_workspace_nagilla()
+else:
+    render_workspace_padrao()

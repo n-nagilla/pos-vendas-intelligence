@@ -1,7 +1,7 @@
 from datetime import date
 import pandas as pd
 import streamlit as st
-from data.bacaba_db import listar_tabela, salvar_registro
+from data.bacaba_db import PARAMETROS_BACABA, listar_tabela, salvar_registro
 
 
 def _aplicar_estilo_cadastro():
@@ -32,7 +32,6 @@ def _aplicar_estilo_cadastro():
                 color: #94a3b8;
             }
 
-            /* Botões primários em esmeralda (inclui formSubmit) */
             button[kind="primary"],
             [data-testid="stBaseButton-primary"],
             div[data-testid="stForm"] button,
@@ -45,7 +44,6 @@ def _aplicar_estilo_cadastro():
                 box-shadow: 0 10px 22px rgba(16, 185, 129, 0.24) !important;
             }
 
-            /* Mini card do formulário */
             div[data-testid="stForm"] {
                 background: rgba(13, 20, 30, 0.94) !important;
                 border: 1px solid rgba(52, 211, 153, 0.30) !important;
@@ -55,28 +53,12 @@ def _aplicar_estilo_cadastro():
                 margin-bottom: 18px !important;
             }
 
-            div[data-testid="stForm"] .stTextInput input,
-            div[data-testid="stForm"] .stTextArea textarea,
-            div[data-testid="stForm"] div[data-baseweb="select"] > div {
-                background-color: rgba(8, 13, 20, 0.92) !important;
-                color: #f8fafc !important;
-                border: 1px solid rgba(148, 163, 184, 0.24) !important;
-                border-radius: 12px !important;
-            }
-
-            /* Cartões individuais dos animais */
             .animal-card {
-                height: 100%;
                 padding: 16px 18px;
-                border-radius: 16px;
-                background: rgba(15, 23, 34, 0.88);
-                border: 1px solid rgba(148, 163, 184, 0.16);
-                box-shadow: 0 14px 30px rgba(0, 0, 0, 0.28);
-                transition: border-color 0.15s ease, transform 0.15s ease;
-            }
-            .animal-card:hover {
-                border-color: rgba(52, 211, 153, 0.42);
-                transform: translateY(-2px);
+                border-radius: 16px 16px 0 0;
+                background: rgba(15, 23, 34, 0.92);
+                border: 1px solid rgba(148, 163, 184, 0.18);
+                border-bottom: none;
             }
             .animal-top {
                 display: flex;
@@ -114,12 +96,13 @@ def _aplicar_estilo_cadastro():
                 color: #94a3b8;
                 line-height: 1.45;
             }
-            .animal-obs {
-                margin-top: 8px;
-                padding-top: 8px;
-                border-top: 1px solid rgba(148, 163, 184, 0.12);
-                font-size: 0.80rem;
-                color: #cbd5e1;
+
+            .ficha-hero {
+                padding: 20px 24px;
+                border-radius: 18px;
+                background: rgba(15, 23, 34, 0.92);
+                border: 1px solid rgba(52, 211, 153, 0.28);
+                margin-bottom: 16px;
             }
         </style>
         """,
@@ -136,11 +119,153 @@ def _formatar_data_br(valor) -> str:
     return dt.strftime("%d/%m/%Y")
 
 
+def _filtrar_por_brinco(df: pd.DataFrame, brinco: str, colunas: list[str]) -> pd.DataFrame:
+    if df.empty:
+        return df
+    alvo = str(brinco).strip().lower()
+    mask = pd.Series(False, index=df.index)
+    for col in colunas:
+        if col in df.columns:
+            mask = mask | (df[col].astype(str).str.strip().str.lower() == alvo)
+    return df[mask]
+
+
+def _render_detalhe_animal(animal: dict):
+    brinco = str(animal.get("brinco") or "")
+    nome = animal.get("nome") or "Sem apelido"
+    categoria = animal.get("categoria") or "—"
+    raca = animal.get("raca") or "Girolando"
+    status = animal.get("status") or "Ativo"
+    nasc_txt = _formatar_data_br(animal.get("data_nascimento"))
+    obs_atual = animal.get("observacoes") or ""
+
+    col_voltar, _ = st.columns([1.8, 4.2])
+    with col_voltar:
+        if st.button("← Voltar para o rebanho", use_container_width=True, key="btn_voltar_rebanho"):
+            st.session_state["bacaba_animal_selecionado"] = None
+            st.rerun()
+
+    st.markdown(
+        f"""
+        <div class="ficha-hero">
+            <div class="animal-top">
+                <span class="animal-brinco">🏷️ {brinco}</span>
+                <span class="animal-status">{status}</span>
+            </div>
+            <h3 class="bacaba-sec-title" style="font-size:1.55rem;">{nome}</h3>
+            <p class="bacaba-sec-sub">
+                Categoria: <strong>{categoria}</strong> • Raça: <strong>{raca}</strong> •
+                Entrada/Nasc.: <strong>{nasc_txt}</strong>
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Estimativa de idade (quando houver data válida)
+    dt_nasc = pd.to_datetime(animal.get("data_nascimento"), errors="coerce")
+    idade_txt = "—"
+    alerta_descarte = ""
+    if not pd.isna(dt_nasc):
+        anos = (date.today() - dt_nasc.date()).days / 365.25
+        idade_txt = f"{anos:.1f} anos"
+        if anos >= PARAMETROS_BACABA["descarte_idade_anos"]:
+            alerta_descarte = f"Atenção: idade igual ou superior à referência de descarte ({PARAMETROS_BACABA['descarte_idade_anos']} anos)."
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Idade Estimada", idade_txt)
+    m2.metric("Status Atual", status)
+    m3.metric("Meta Descanso Seca", f"{PARAMETROS_BACABA['descanso_secagem_dias']} dias")
+
+    if alerta_descarte:
+        st.warning(alerta_descarte)
+
+    # Edição rápida da ficha na própria página do animal
+    with st.expander("✏️ Atualizar categoria, status ou observações", expanded=False):
+        with st.form(f"form_editar_{brinco}"):
+            c1, c2 = st.columns(2)
+            nova_cat = c1.selectbox(
+                "Categoria",
+                ["Vaca em lactação", "Vaca seca", "Novilha", "Bezerro(a)", "Touro/Rufião"],
+                index=(
+                    ["Vaca em lactação", "Vaca seca", "Novilha", "Bezerro(a)", "Touro/Rufião"].index(categoria)
+                    if categoria in ["Vaca em lactação", "Vaca seca", "Novilha", "Bezerro(a)", "Touro/Rufião"]
+                    else 0
+                ),
+            )
+            novo_status = c2.selectbox(
+                "Status",
+                ["Ativo", "Morto", "Vendido", "Abatido"],
+                index=(
+                    ["Ativo", "Morto", "Vendido", "Abatido"].index(status)
+                    if status in ["Ativo", "Morto", "Vendido", "Abatido"]
+                    else 0
+                ),
+            )
+            nova_obs = st.text_area("Observações", value=obs_atual, height=80)
+
+            if st.form_submit_button("Salvar alterações", use_container_width=True):
+                ok, msg = salvar_registro(
+                    "bacaba_animais",
+                    {
+                        "brinco": brinco,
+                        "nome": animal.get("nome"),
+                        "categoria": nova_cat,
+                        "raca": raca,
+                        "status": novo_status,
+                        "data_nascimento": animal.get("data_nascimento"),
+                        "observacoes": nova_obs.strip() or None,
+                    },
+                    conflito_coluna="brinco",
+                )
+                (st.success if ok else st.warning)(msg)
+                st.session_state["bacaba_animal_selecionado"] = brinco
+                st.rerun()
+
+    # Histórico consolidado do animal nas outras tabelas
+    df_repro = _filtrar_por_brinco(listar_tabela("bacaba_reproducao"), brinco, ["brinco"])
+    df_partos = _filtrar_por_brinco(listar_tabela("bacaba_partos"), brinco, ["brinco_mae", "brinco_cria"])
+    df_sec = _filtrar_por_brinco(listar_tabela("bacaba_secagem"), brinco, ["brinco"])
+    df_san = _filtrar_por_brinco(listar_tabela("bacaba_sanidade"), brinco, ["brinco"])
+    df_desc = _filtrar_por_brinco(listar_tabela("bacaba_descarte"), brinco, ["brinco"])
+
+    tab_r, tab_p, tab_s, tab_h, tab_d = st.tabs([
+        f"Reprodução ({len(df_repro)})",
+        f"Partos/Crias ({len(df_partos)})",
+        f"Secagem ({len(df_sec)})",
+        f"Sanidade ({len(df_san)})",
+        f"Descarte ({len(df_desc)})",
+    ])
+    with tab_r:
+        st.dataframe(df_repro, use_container_width=True, hide_index=True) if not df_repro.empty else st.info("Sem registros de reprodução.")
+    with tab_p:
+        st.dataframe(df_partos, use_container_width=True, hide_index=True) if not df_partos.empty else st.info("Sem registros de parto/cria.")
+    with tab_s:
+        st.dataframe(df_sec, use_container_width=True, hide_index=True) if not df_sec.empty else st.info("Sem registros de secagem.")
+    with tab_h:
+        st.dataframe(df_san, use_container_width=True, hide_index=True) if not df_san.empty else st.info("Sem ocorrências sanitárias.")
+    with tab_d:
+        st.dataframe(df_desc, use_container_width=True, hide_index=True) if not df_desc.empty else st.info("Sem registros de descarte.")
+
+
 def render():
     _aplicar_estilo_cadastro()
 
     if "bacaba_mostrar_form_cadastro" not in st.session_state:
         st.session_state["bacaba_mostrar_form_cadastro"] = False
+    if "bacaba_animal_selecionado" not in st.session_state:
+        st.session_state["bacaba_animal_selecionado"] = None
+
+    df = listar_tabela("bacaba_animais")
+    brinco_ativo = st.session_state.get("bacaba_animal_selecionado")
+
+    # Se houver um animal selecionado, abre a página individual dele
+    if brinco_ativo and not df.empty and "brinco" in df.columns:
+        match = df[df["brinco"].astype(str) == str(brinco_ativo)]
+        if not match.empty:
+            _render_detalhe_animal(match.iloc[0].to_dict())
+            return
+        st.session_state["bacaba_animal_selecionado"] = None
 
     col_tit, col_btn = st.columns([4.5, 1.5])
     with col_tit:
@@ -149,7 +274,7 @@ def render():
             <div class="bacaba-sec-header">
                 <div>
                     <h3 class="bacaba-sec-title">🐄 Cadastro do Rebanho</h3>
-                    <p class="bacaba-sec-sub">Ficha individual por brinco, categoria, raça e status de manejo.</p>
+                    <p class="bacaba-sec-sub">Clique em <strong>Ver ficha completa</strong> no card para abrir a página da vaca.</p>
                 </div>
             </div>
             """,
@@ -162,7 +287,6 @@ def render():
             st.session_state["bacaba_mostrar_form_cadastro"] = not st.session_state["bacaba_mostrar_form_cadastro"]
             st.rerun()
 
-    # Mini card de cadastro (só aparece ao clicar em Cadastrar)
     if st.session_state["bacaba_mostrar_form_cadastro"]:
         st.markdown("#### Novo Animal")
         with st.form("form_bacaba_rebanho_card", clear_on_submit=True):
@@ -212,8 +336,6 @@ def render():
                     st.session_state["bacaba_mostrar_form_cadastro"] = False
                     st.rerun()
 
-    # Filtros rápidos para PC e celular
-    df = listar_tabela("bacaba_animais")
     if df.empty:
         st.info("Nenhum animal cadastrado ainda. Clique em **＋ Cadastrar** para adicionar o primeiro.")
         return
@@ -237,19 +359,16 @@ def render():
         st.warning("Nenhum animal encontrado com esse filtro.")
         return
 
-    # Grade de cartões (2 colunas no desktop; empilha naturalmente no celular)
     registros = df.to_dict("records")
     for i in range(0, len(registros), 2):
         cols = st.columns(2)
         for j, row in enumerate(registros[i : i + 2]):
-            brinco_txt = row.get("brinco") or "Sem brinco"
+            brinco_txt = str(row.get("brinco") or "Sem brinco")
             nome_txt = row.get("nome") or "Sem apelido"
             cat_txt = row.get("categoria") or "—"
             raca_txt = row.get("raca") or "Girolando"
             status_txt = row.get("status") or "Ativo"
             nasc_txt = _formatar_data_br(row.get("data_nascimento"))
-            obs_raw = row.get("observacoes")
-            obs_html = f'<div class="animal-obs">📝 {obs_raw}</div>' if obs_raw else ""
 
             with cols[j]:
                 st.markdown(
@@ -264,9 +383,11 @@ def render():
                             <strong>Categoria:</strong> {cat_txt}<br>
                             <strong>Raça:</strong> {raca_txt} • <strong>Entrada/Nasc.:</strong> {nasc_txt}
                         </div>
-                        {obs_html}
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
+                if st.button("Ver ficha completa →", key=f"ficha_{brinco_txt}_{i}_{j}", use_container_width=True):
+                    st.session_state["bacaba_animal_selecionado"] = brinco_txt
+                    st.rerun()
         st.markdown("<div style='height: 10px;'></div>", unsafe_allow_html=True)

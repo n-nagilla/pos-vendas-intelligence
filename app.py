@@ -31,26 +31,156 @@ st.set_page_config(
 if "autenticado" not in st.session_state:
     st.session_state["autenticado"] = False
 
-# 2. Tela de Login se não estiver autenticado
-if not st.session_state["autenticado"]:
+
+def render_login_sofisticado():
     st.markdown(
         """
         <style>
-            [data-testid="stSidebarNav"], [data-testid="stSidebar"] { display: none !important; }
+            [data-testid="stSidebarNav"],
+            [data-testid="stSidebar"],
+            header[data-testid="stHeader"] {
+                display: none !important;
+            }
+
+            .stApp {
+                background:
+                    radial-gradient(circle at 12% 18%, rgba(16, 185, 129, 0.18), transparent 36%),
+                    radial-gradient(circle at 88% 82%, rgba(56, 189, 248, 0.12), transparent 40%),
+                    linear-gradient(160deg, #070b10 0%, #0d131c 55%, #090d13 100%);
+                color: #f8fafc;
+            }
+
+            .block-container {
+                padding-top: 2.2rem !important;
+                padding-bottom: 2.2rem !important;
+            }
+
+            .login-shell {
+                max-width: 460px;
+                margin: 2.2rem auto 0 auto;
+                padding: 2.2rem 2.2rem 1.4rem 2.2rem;
+                border-radius: 22px 22px 0 0;
+                background: rgba(15, 23, 34, 0.88);
+                border: 1px solid rgba(148, 163, 184, 0.18);
+                border-bottom: none;
+                box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+                backdrop-filter: blur(14px);
+            }
+
+            .login-badge {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                font-size: 0.72rem;
+                font-weight: 700;
+                letter-spacing: 0.09em;
+                text-transform: uppercase;
+                color: #34d399;
+                background: rgba(16, 185, 129, 0.12);
+                border: 1px solid rgba(52, 211, 153, 0.30);
+                padding: 5px 12px;
+                border-radius: 999px;
+                margin-bottom: 14px;
+            }
+
+            .login-title {
+                font-size: 1.9rem;
+                font-weight: 800;
+                color: #f8fafc;
+                margin: 0;
+                letter-spacing: -0.02em;
+                line-height: 1.15;
+            }
+
+            .login-subtitle {
+                font-size: 0.92rem;
+                color: #94a3b8;
+                margin: 8px 0 0 0;
+                line-height: 1.45;
+            }
+
+            div[data-testid="stForm"] {
+                max-width: 460px;
+                margin: 0 auto 2.5rem auto;
+                padding: 0.4rem 2.2rem 2.2rem 2.2rem;
+                border-radius: 0 0 22px 22px;
+                background: rgba(15, 23, 34, 0.88);
+                border: 1px solid rgba(148, 163, 184, 0.18);
+                border-top: none;
+                box-shadow: 0 28px 64px rgba(0, 0, 0, 0.6);
+                backdrop-filter: blur(14px);
+            }
+
+            div[data-testid="stForm"] label {
+                color: #cbd5e1 !important;
+                font-size: 0.84rem !important;
+                font-weight: 600 !important;
+            }
+
+            div[data-testid="stForm"] .stTextInput input {
+                background-color: rgba(8, 13, 20, 0.92) !important;
+                color: #f8fafc !important;
+                border: 1px solid rgba(148, 163, 184, 0.24) !important;
+                border-radius: 12px !important;
+                padding: 0.72rem 0.95rem !important;
+                transition: border-color 0.2s ease, box-shadow 0.2s ease;
+            }
+
+            div[data-testid="stForm"] .stTextInput input:focus {
+                border-color: #10b981 !important;
+                box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22) !important;
+            }
+
+            div[data-testid="stForm"] button[kind="formSubmit"] {
+                width: 100%;
+                background: linear-gradient(135deg, #059669 0%, #10b981 55%, #34d399 100%) !important;
+                color: #04120c !important;
+                font-weight: 800 !important;
+                font-size: 0.96rem !important;
+                letter-spacing: 0.01em;
+                border: none !important;
+                border-radius: 12px !important;
+                padding: 0.78rem 1.1rem !important;
+                margin-top: 0.6rem !important;
+                box-shadow: 0 10px 24px rgba(16, 185, 129, 0.28) !important;
+                transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease !important;
+            }
+
+            div[data-testid="stForm"] button[kind="formSubmit"]:hover {
+                filter: brightness(1.06) !important;
+                transform: translateY(-1px) !important;
+                box-shadow: 0 14px 30px rgba(16, 185, 129, 0.38) !important;
+                color: #020b07 !important;
+            }
+
+            .login-footer {
+                max-width: 460px;
+                margin: -1.4rem auto 0 auto;
+                text-align: center;
+                font-size: 0.78rem;
+                color: #64748b;
+            }
         </style>
         """,
-        unsafe_allow_html=True
+        unsafe_allow_html=True,
     )
 
-    _, col_login, _ = st.columns([1, 1.2, 1])
+    _, col_login, _ = st.columns([1, 1.35, 1])
     with col_login:
-        st.markdown("<br><br><br>", unsafe_allow_html=True)
-        st.markdown("## 🔒 Acesso Restrito")
-        st.caption("Pós-Vendas Intelligence | Mardisa Agro")
+        st.markdown(
+            """
+            <div class="login-shell">
+                <div class="login-badge">🚜 Grupo Parvi • Fendt &amp; Valtra</div>
+                <h1 class="login-title">Pós-Vendas Intelligence</h1>
+                <p class="login-subtitle">Acesso corporativo a garantias, ordens de serviço e entrega técnica.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
         with st.form("form_seguranca"):
-            input_usuario = st.text_input("Usuário").strip().lower()
-            input_senha = st.text_input("Senha", type="password").strip()
+            input_usuario = st.text_input("Usuário", placeholder="Ex.: nagilla").strip().lower()
+            input_senha = st.text_input("Senha", type="password", placeholder="Digite sua senha").strip()
             botao_entrar = st.form_submit_button("Entrar no Sistema", use_container_width=True)
 
             if botao_entrar:
@@ -58,7 +188,7 @@ if not st.session_state["autenticado"]:
                     "admin": "Mardisa@2026",
                     "nagilla": "Agro#Nagilla2026",
                     "diretoria": "Parvi@PosVendas2026",
-                    "coordenacao": "Garantia#2026"
+                    "coordenacao": "Garantia#2026",
                 }
 
                 if hasattr(st, "secrets") and "users" in st.secrets:
@@ -75,6 +205,15 @@ if not st.session_state["autenticado"]:
                 else:
                     st.error("❌ Usuário ou senha incorretos.")
 
+        st.markdown(
+            '<div class="login-footer">Mardisa Agro • Ambiente protegido por credenciais</div>',
+            unsafe_allow_html=True,
+        )
+
+
+# 2. Tela de Login se não estiver autenticado
+if not st.session_state["autenticado"]:
+    render_login_sofisticado()
     st.stop()
 
 # Captura o identificador do usuário conectado

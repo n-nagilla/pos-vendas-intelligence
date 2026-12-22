@@ -18,12 +18,12 @@ v09_acoes_coordenadora = importlib.import_module("views.09_acoes_coordenadora")
 v10_carteira_consultora = importlib.import_module("views.10_carteira_consultora")
 v11_regra_ouro = importlib.import_module("views.11_regra_ouro")
 
-# Importações dos módulos de Garantia Control e banco
+# Importações dos módulos de banco
 from data.db_manager import carregar_dados_gestao, sincronizar_excel_com_db, atualizar_os_completa
 
 st.set_page_config(
-    page_title="Pós-Vendas Intelligence | Mardisa Agro",
-    page_icon="🚜",
+    page_title="VISÃO 360",
+    page_icon="🧭",
     layout="wide"
 )
 
@@ -84,7 +84,7 @@ def render_login_sofisticado():
             }
 
             .login-title {
-                font-size: 1.9rem;
+                font-size: 1.95rem;
                 font-weight: 800;
                 color: #f8fafc;
                 margin: 0;
@@ -101,7 +101,7 @@ def render_login_sofisticado():
 
             div[data-testid="stForm"] {
                 max-width: 460px;
-                margin: 0 auto 2.5rem auto;
+                margin: 0 auto 1.8rem auto;
                 padding: 0.4rem 2.2rem 2.2rem 2.2rem;
                 border-radius: 0 0 22px 22px;
                 background: rgba(15, 23, 34, 0.88);
@@ -131,7 +131,9 @@ def render_login_sofisticado():
                 box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22) !important;
             }
 
-            div[data-testid="stForm"] button[kind="formSubmit"] {
+            div[data-testid="stForm"] button,
+            div[data-testid="stForm"] button[kind="formSubmit"],
+            div[data-testid="stForm"] [data-testid="stBaseButton-formSubmit"] {
                 width: 100%;
                 background: linear-gradient(135deg, #059669 0%, #10b981 55%, #34d399 100%) !important;
                 color: #04120c !important;
@@ -146,7 +148,9 @@ def render_login_sofisticado():
                 transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease !important;
             }
 
-            div[data-testid="stForm"] button[kind="formSubmit"]:hover {
+            div[data-testid="stForm"] button:hover,
+            div[data-testid="stForm"] button[kind="formSubmit"]:hover,
+            div[data-testid="stForm"] [data-testid="stBaseButton-formSubmit"]:hover {
                 filter: brightness(1.06) !important;
                 transform: translateY(-1px) !important;
                 box-shadow: 0 14px 30px rgba(16, 185, 129, 0.38) !important;
@@ -155,7 +159,7 @@ def render_login_sofisticado():
 
             .login-footer {
                 max-width: 460px;
-                margin: -1.4rem auto 0 auto;
+                margin: -0.9rem auto 0 auto;
                 text-align: center;
                 font-size: 0.78rem;
                 color: #64748b;
@@ -170,26 +174,21 @@ def render_login_sofisticado():
         st.markdown(
             """
             <div class="login-shell">
-                <div class="login-badge">🚜 Grupo Parvi • Fendt &amp; Valtra</div>
-                <h1 class="login-title">Pós-Vendas Intelligence</h1>
-                <p class="login-subtitle">Acesso corporativo a garantias, ordens de serviço e entrega técnica.</p>
+                <div class="login-badge">🧭 VISÃO 360</div>
+                <h1 class="login-title">VISÃO 360</h1>
+                <p class="login-subtitle">Informe seu usuário e senha para continuar.</p>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
         with st.form("form_seguranca"):
-            input_usuario = st.text_input("Usuário", placeholder="Ex.: nagilla").strip().lower()
-            input_senha = st.text_input("Senha", type="password", placeholder="Digite sua senha").strip()
-            botao_entrar = st.form_submit_button("Entrar no Sistema", use_container_width=True)
+            input_usuario = st.text_input("Usuário", placeholder="Usuário").strip().lower()
+            input_senha = st.text_input("Senha", type="password", placeholder="Senha").strip()
+            botao_entrar = st.form_submit_button("Entrar", use_container_width=True)
 
             if botao_entrar:
-                usuarios_validos = {
-                    "admin": "Mardisa@2026",
-                    "nagilla": "Agro#Nagilla2026",
-                    "diretoria": "Parvi@PosVendas2026",
-                    "coordenacao": "Garantia#2026",
-                }
+                usuarios_validos = {}
 
                 if hasattr(st, "secrets") and "users" in st.secrets:
                     usuarios_validos.update(dict(st.secrets["users"]))
@@ -206,7 +205,7 @@ def render_login_sofisticado():
                     st.error("❌ Usuário ou senha incorretos.")
 
         st.markdown(
-            '<div class="login-footer">Mardisa Agro • Ambiente protegido por credenciais</div>',
+            '<div class="login-footer">VISÃO 360 • Acesso autenticado</div>',
             unsafe_allow_html=True,
         )
 
@@ -230,40 +229,39 @@ with st.sidebar:
 def calcular_criticidade_e_prazos(df):
     if df.empty:
         return df
-    
+
     hoje = datetime.now()
     dias_os = []
     semaforo_os = []
-    
+
     for _, row in df.iterrows():
         dt_emissao = pd.to_datetime(row.get("Emissao"), format="%d/%m/%Y", errors="coerce")
         dias = 0 if pd.isna(dt_emissao) else (hoje - dt_emissao).days
         dias_os.append(dias)
-        
+
         if dias <= 30:
             semaforo_os.append("🟢 Dentro do Prazo")
         elif dias <= 50:
             semaforo_os.append("🟡 Atenção")
         else:
             semaforo_os.append("🔴 Crítico (>60d)")
-            
+
     df["Dias_Aberto_OS"] = dias_os
     df["Semáforo_Prazo"] = semaforo_os
     return df
 
 # =========================================================================
-# FLUXO EXCLUSIVO PARA A USUÁRIA: NAGILLA (Garantia Control - 11 Abas)
+# FLUXO EXCLUSIVO PARA A USUÁRIA: NAGILLA (11 Abas)
 # =========================================================================
 if usuario_atual == "nagilla":
-    # Esconde a barra de navegação nativa do Streamlit
     st.markdown("""
         <style>
             [data-testid="stSidebarNav"] { display: none !important; }
         </style>
     """, unsafe_allow_html=True)
 
-    st.title("🚜 Garantia Control | Mardisa Agro")
-    st.caption("Central de Inteligência e Gestão de Garantias — Fendt & Valtra (Grupo Parvi)")
+    st.title("🧭 VISÃO 360")
+    st.caption("Painel de Controle e Acompanhamento")
 
     col_sync, _ = st.columns([1, 4])
     with col_sync:
@@ -276,7 +274,6 @@ if usuario_atual == "nagilla":
     if not df.empty:
         df = calcular_criticidade_e_prazos(df)
 
-    # Inicializa a aba ativa na sessão se não existir
     if "menu_garantia_ativo" not in st.session_state:
         st.session_state["menu_garantia_ativo"] = "🚦 1. Painel da Coordenadora"
 
@@ -298,7 +295,6 @@ if usuario_atual == "nagilla":
         st.markdown("---")
         st.markdown("### 📌 Módulos de Gestão")
         for modulo in lista_modulos:
-            # Destaca o botão se ele for a aba ativa
             tipo_botao = "primary" if st.session_state["menu_garantia_ativo"] == modulo else "secondary"
             if st.button(modulo, use_container_width=True, type=tipo_botao):
                 st.session_state["menu_garantia_ativo"] = modulo
@@ -307,7 +303,6 @@ if usuario_atual == "nagilla":
 
     menu_selecionado = st.session_state["menu_garantia_ativo"]
 
-    # Renderiza a tela escolhida
     if menu_selecionado == "🚦 1. Painel da Coordenadora":
         v01_painel_coordenadora.render(df)
     elif menu_selecionado == "📋 2. Carteira de O.S.":
@@ -331,15 +326,15 @@ if usuario_atual == "nagilla":
     elif menu_selecionado == "⚠️ 11. Regra de Ouro":
         v11_regra_ouro.render(df)
 # =========================================================================
-# FLUXO ORIGINAL PARA DEMAIS USUÁRIOS (Diretoria, Admin, Coordenação)
+# FLUXO PARA DEMAIS USUÁRIOS
 # =========================================================================
 else:
     from data.repository import obter_dados_ativos
     from analytics.indicators import MetricasFinanceiras
     from components.navbar import renderizar_filtros_superiores
 
-    st.title("🚜 Central de Inteligência do Pós-Vendas")
-    st.caption("Visão Executiva Consolidada de Custos e Despesas Operacionais")
+    st.title("🧭 VISÃO 360")
+    st.caption("Visão Consolidada de Custos e Despesas Operacionais")
 
     df_completo = obter_dados_ativos()
 

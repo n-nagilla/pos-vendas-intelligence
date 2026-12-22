@@ -289,12 +289,12 @@ def render_workspace_bacaba():
     _aplicar_estilo_workspace_sidebar()
 
     modulos_bacaba = [
-        ("1. Painel do Rebanho", "views_bacaba.b01_painel"),
-        ("2. Cadastro do Rebanho", "views_bacaba.b02_rebanho"),
-        ("3. Produção & Vendas", "views_bacaba.b03_producao_vendas"),
-        ("4. Reprodução & Secagem", "views_bacaba.b04_reproducao_secagem"),
-        ("5. Pastos & Nutrição", "views_bacaba.b05_pastos_nutricao"),
-        ("6. Descarte & Abate", "views_bacaba.b06_descarte"),
+        ("Painel do Rebanho", "views_bacaba.b01_painel"),
+        ("Cadastro do Rebanho", "views_bacaba.b02_rebanho"),
+        ("Produção & Vendas", "views_bacaba.b03_producao_vendas"),
+        ("Reprodução & Secagem", "views_bacaba.b04_reproducao_secagem"),
+        ("Pastos & Nutrição", "views_bacaba.b05_pastos_nutricao"),
+        ("Descarte & Abate", "views_bacaba.b06_descarte"),
     ]
     nomes = [m[0] for m in modulos_bacaba]
 

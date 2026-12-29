@@ -1,0 +1,27 @@
+name: Keep VISAO 360 Alive
+
+on:
+  schedule:
+    # Roda a cada 6 horas (00:00, 06:00, 12:00 e 18:00 UTC)
+    - cron: '0 */6 * * *'
+  workflow_dispatch: # Permite rodar manualmente para testar agora
+
+jobs:
+  wake_app:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar Playwright
+        run: |
+          pip install playwright
+          playwright install chromium
+
+      - name: Abrir app no navegador invisível
+        run: python scripts/keep_alive.py

@@ -55,6 +55,7 @@ def _to_num(serie: pd.Series) -> pd.Series:
 @st.cache_data(show_spinner=False)
 def _carregar_planilha_garantia() -> pd.DataFrame:
     candidatos = [
+        Path("dados/cru/OS_FATURADAS_GARANTIA.xlsx"),
         Path("data/raw/OS_FATURADAS_GARANTIA.xlsx"),
         Path("OS_FATURADAS_GARANTIA.xlsx"),
     ]

@@ -502,12 +502,13 @@ def render_workspace_nagilla():
 
     from data.db_manager import carregar_dados_gestao, sincronizar_excel_com_db
 
+    # Pasta real no repositório: "Visões" (com maiúscula e til)[cite: 11]
     definicao_modulos = [
-        ("Painel de Controle", ["views.01_painel_coordenadora", "views.painel_controle"]),
-        ("Leitor O.S", ["views.02_carteira_os", "views.leitor_os"]),
-        ("Peças", ["views.04_controle_pecas", "views.03_processos_prazos", "views.pecas"]),
-        ("Maquinas", ["views.07_campanhas_campo", "views.08_entrega_tecnica", "views.maquinas"]),
-        ("Financeiro", ["views.05_controle_fabrica", "views.financeiro"]),
+        ("Painel de Controle", ["Visões.01_painel_de_controle", "views.01_painel_coordenadora"]),
+        ("Leitor O.S", ["Visões.02_leitor_os", "views.02_carteira_os"]),
+        ("Peças", ["Visões.03_Pecas", "views.04_controle_pecas"]),
+        ("Maquinas", ["Visões.04_Maquinas", "views.07_campanhas_campo"]),
+        ("Financeiro", ["Visões.05_Financeiro", "views.05_controle_fabrica"]),
     ]
 
     modulos_carregados = {}

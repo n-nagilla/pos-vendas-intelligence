@@ -1,11 +1,12 @@
 import hmac
 import importlib
+import importlib.util
 from datetime import datetime
+from pathlib import Path
+import sys
 import pandas as pd
 import plotly.express as px
 import streamlit as st
-from pathlib import Path
-import sys
 
 ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
@@ -493,13 +494,39 @@ def calcular_criticidade_e_prazos(df):
     return df
 
 
-def _carregar_modulo_os(candidatos: list[str]):
+def _carregar_modulo_por_arquivo(pasta: Path, nome_arquivo: str, mod_alias: str):
+    caminho_arquivo = pasta / nome_arquivo
+    if not caminho_arquivo.exists():
+        return None, f"{caminho_arquivo}: FileNotFoundError"
+    try:
+        spec = importlib.util.spec_from_file_location(mod_alias, str(caminho_arquivo))
+        if spec is None or spec.loader is None:
+            return None, f"{caminho_arquivo}: spec indisponível"
+        modulo = importlib.util.module_from_spec(spec)
+        sys.modules[mod_alias] = modulo
+        spec.loader.exec_module(modulo)
+        return modulo, None
+    except Exception as exc:
+        return None, f"{caminho_arquivo}: {type(exc).__name__}: {exc}"
+
+
+def _carregar_modulo_os(candidatos_modulos: list[str], arquivos_fallback: list[str]):
     erros = []
-    for caminho in candidatos:
+    for caminho in candidatos_modulos:
         try:
             return importlib.import_module(caminho), None
         except Exception as exc:
             erros.append(f"{caminho}: {type(exc).__name__}: {exc}")
+
+    pasta_views = ROOT_DIR / "views"
+    for idx, nome_arq in enumerate(arquivos_fallback):
+        alias = f"_v360_os_mod_{idx}_{nome_arq.replace('.py', '')}"
+        mod, err = _carregar_modulo_por_arquivo(pasta_views, nome_arq, alias)
+        if mod is not None:
+            return mod, None
+        if err:
+            erros.append(err)
+
     return None, " | ".join(erros)
 
 
@@ -508,19 +535,39 @@ def render_workspace_nagilla():
 
     from data.db_manager import carregar_dados_gestao, sincronizar_excel_com_db
 
-    # Pasta real no repositório: "Visões" (com maiúscula e til)[cite: 11]
+    # Pasta real no repositório: "views" com os 5 módulos ativos[cite: 11]
     definicao_modulos = [
-        ("Painel de Controle", ["Visões.01_painel_de_controle", "views.01_painel_coordenadora"]),
-        ("Leitor O.S", ["Visões.02_leitor_os", "views.02_carteira_os"]),
-        ("Peças", ["Visões.03_Pecas", "views.04_controle_pecas"]),
-        ("Maquinas", ["Visões.04_Maquinas", "views.07_campanhas_campo"]),
-        ("Financeiro", ["Visões.05_Financeiro", "views.05_controle_fabrica"]),
+        (
+            "Painel de Controle",
+            ["views.01_painel_de_controle", "views.01_painel_coordenadora"],
+            ["01_painel_de_controle.py", "01_painel_coordenadora.py"],
+        ),
+        (
+            "Leitor O.S",
+            ["views.02_leitor_os", "views.02_carteira_os"],
+            ["02_leitor_os.py", "02_carteira_os.py"],
+        ),
+        (
+            "Peças",
+            ["views.03_Pecas", "views.04_controle_pecas"],
+            ["03_Pecas.py", "04_controle_pecas.py"],
+        ),
+        (
+            "Maquinas",
+            ["views.04_Maquinas", "views.07_campanhas_campo"],
+            ["04_Maquinas.py", "07_campanhas_campo.py"],
+        ),
+        (
+            "Financeiro",
+            ["views.05_Financeiro", "views.05_controle_fabrica"],
+            ["05_Financeiro.py", "05_controle_fabrica.py"],
+        ),
     ]
 
     modulos_carregados = {}
     erros_modulos = {}
-    for nome, candidatos in definicao_modulos:
-        mod, err = _carregar_modulo_os(candidatos)
+    for nome, candidatos, arquivos in definicao_modulos:
+        mod, err = _carregar_modulo_os(candidatos, arquivos)
         modulos_carregados[nome] = mod
         if mod is None and err:
             erros_modulos[nome] = err
@@ -588,6 +635,8 @@ def render_workspace_nagilla():
             fn_render(df)
         except TypeError:
             fn_render()
+        except Exception as exc:
+            st.error(f"Erro ao executar o módulo **{modulo_selecionado}**: {type(exc).__name__}: {exc}")
     else:
         st.warning(f"Módulo **{modulo_selecionado}** indisponível ou sem função `render()`.")
         if modulo_selecionado in erros_modulos:

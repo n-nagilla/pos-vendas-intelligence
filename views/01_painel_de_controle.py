@@ -362,7 +362,7 @@ def render(df):
     st.plotly_chart(fig_linha, use_container_width=True)
 
     # Gráfico de pizza (Total 2025 e 2026 por casa) + legenda lateral com cor e nome
-    st.markdown("### Quantidade de O.S. por Casa (Total 2025 e 2026)")
+    st.markdown("### Quantidade de O.S por Casa")
     ordem_casas = ["VALTRA BALSAS", "FENDT BALSAS", "VALTRA ALTO ALEGRE", "VALTRA IMPERATRIZ"]
     contagem_raw = df_total_25_26["Casa"].value_counts()
     labels_pie = [c for c in ordem_casas if contagem_raw.get(c, 0) > 0]

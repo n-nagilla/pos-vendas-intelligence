@@ -1,39 +1,399 @@
-import streamlit as st
+from pathlib import Path
 import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+import streamlit.components.v1 as components
+
+MAPA_RECEP_CASA = {
+    "222NAGI221": "VALTRA BALSAS",
+    "222RAYZ221": "VALTRA BALSAS",
+    "221NAGILLA": "VALTRA BALSAS",  # Consolidado em VALTRA BALSAS
+    "222NAGILA": "FENDT BALSAS",
+    "222RAYZA": "FENDT BALSAS",
+    "222RARI": "FENDT BALSAS",
+    "223NADYLA": "VALTRA ALTO ALEGRE",
+    "216ANTO223": "VALTRA ALTO ALEGRE",
+    "223JOAB": "VALTRA ALTO ALEGRE",
+    "225BALMEID": "VALTRA IMPERATRIZ",
+    "225JAILSO": "VALTRA IMPERATRIZ",
+    "222NAGI225": "VALTRA IMPERATRIZ",
+    "225ALUS": "VALTRA IMPERATRIZ",
+    "222RAYZ225": "VALTRA IMPERATRIZ",
+}
+
+CORES_CASAS = {
+    "FENDT BALSAS": "#10b981",
+    "VALTRA BALSAS": "#d97706",
+    "VALTRA ALTO ALEGRE": "#38bdf8",
+    "VALTRA IMPERATRIZ": "#a855f7",
+}
+
+MESES_PT = [
+    (1, "Jan"), (2, "Fev"), (3, "Mar"), (4, "Abr"),
+    (5, "Mai"), (6, "Jun"), (7, "Jul"), (8, "Ago"),
+    (9, "Set"), (10, "Out"), (11, "Nov"), (12, "Dez"),
+]
+
+
+def _fmt_brl(valor: float) -> str:
+    return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _to_num(serie: pd.Series) -> pd.Series:
+    if pd.api.types.is_numeric_dtype(serie):
+        return pd.to_numeric(serie, errors="coerce").fillna(0.0)
+    limpo = (
+        serie.astype(str)
+        .str.replace("R$", "", regex=False)
+        .str.replace(" ", "", regex=False)
+        .str.replace(".", "", regex=False)
+        .str.replace(",", ".", regex=False)
+    )
+    return pd.to_numeric(limpo, errors="coerce").fillna(0.0)
+
+
+@st.cache_data(show_spinner=False)
+def _carregar_planilha_garantia() -> pd.DataFrame:
+    candidatos = [
+        Path("data/raw/OS_FATURADAS_GARANTIA.xlsx"),
+        Path("OS_FATURADAS_GARANTIA.xlsx"),
+    ]
+    for p in candidatos:
+        if p.exists():
+            return pd.read_excel(p)
+    return pd.DataFrame()
+
+
+def _injetar_js_interativo(tema: str):
+    components.html(
+        f"""
+        <script>
+        (function() {{
+            const doc = window.parent.document;
+            const tema = "{tema}";
+            const cards = doc.querySelectorAll(".v360-kpi-glass");
+            cards.forEach((card) => {{
+                card.addEventListener("mousemove", (e) => {{
+                    const rect = card.getBoundingClientRect();
+                    const x = e.clientX - rect.left;
+                    const y = e.clientY - rect.top;
+                    const glow = tema === "claro"
+                        ? "rgba(217, 119, 6, 0.14)"
+                        : "rgba(251, 191, 36, 0.18)";
+                    card.style.background = `radial-gradient(280px circle at ${{x}}px ${{y}}px, ${{glow}}, ${{tema === "claro" ? "rgba(255,255,255,0.96)" : "rgba(15,23,34,0.92)"}})`;
+                }});
+                card.addEventListener("mouseleave", () => {{
+                    card.style.background = tema === "claro" ? "#ffffff" : "rgba(15, 23, 34, 0.90)";
+                }});
+            }});
+        }})();
+        </script>
+        """,
+        height=0,
+    )
+
 
 def render(df):
-    # Sincroniza com a base global do session_state
-    df = st.session_state.get("df_os_global", df)
+    tema = st.session_state.get("tema_ui", "noturno")
+    is_claro = tema == "claro"
 
-    st.subheader("🔴 Painel da Coordenadora — O.S. Atual")
-    if df.empty:
-        st.info("Nenhuma Ordem de Serviço registrada no momento.")
+    card_bg = "#ffffff" if is_claro else "rgba(15, 23, 34, 0.90)"
+    card_border = "#d97706" if is_claro else "rgba(251, 191, 36, 0.30)"
+    txt_main = "#090d16" if is_claro else "#f8fafc"
+    txt_sub = "#475569" if is_claro else "#94a3b8"
+    label_color = "#92400e" if is_claro else "#fbbf24"
+    leg_bg = "#f8fafc" if is_claro else "rgba(15, 23, 34, 0.80)"
+    leg_border = "#cbd5e1" if is_claro else "rgba(148, 163, 184, 0.18)"
+    plotly_template = "plotly_white" if is_claro else "plotly_dark"
+
+    st.markdown(
+        f"""
+        <style>
+            @keyframes fadeSlideUp {{
+                from {{ opacity: 0; transform: translateY(8px); }}
+                to {{ opacity: 1; transform: translateY(0); }}
+            }}
+            .v360-dash-banner {{
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: space-between;
+                align-items: center;
+                gap: 12px;
+                padding: 18px 22px;
+                border-radius: 18px;
+                background: {card_bg};
+                border: 1.5px solid {card_border};
+                box-shadow: 0 14px 32px rgba(0, 0, 0, 0.12);
+                margin-bottom: 16px;
+                animation: fadeSlideUp 0.35s ease;
+            }}
+            .v360-dash-title {{
+                margin: 0;
+                font-size: 1.35rem;
+                font-weight: 900;
+                color: {txt_main};
+                letter-spacing: -0.02em;
+            }}
+            .v360-dash-sub {{
+                margin: 4px 0 0 0;
+                font-size: 0.88rem;
+                font-weight: 600;
+                color: {txt_sub};
+            }}
+            .v360-chip {{
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                padding: 6px 12px;
+                border-radius: 999px;
+                font-size: 0.78rem;
+                font-weight: 800;
+                background: linear-gradient(135deg, #b45309 0%, #d97706 55%, #fbbf24 100%);
+                color: #160d02;
+            }}
+            .v360-kpi-glass {{
+                padding: 20px 22px;
+                border-radius: 18px;
+                background: {card_bg};
+                border: 1.5px solid {card_border};
+                box-shadow: 0 16px 36px rgba(0, 0, 0, 0.14);
+                transition: transform 0.18s ease, border-color 0.18s ease;
+                animation: fadeSlideUp 0.4s ease;
+                margin-bottom: 12px;
+            }}
+            .v360-kpi-glass:hover {{
+                transform: translateY(-3px);
+                border-color: #f59e0b;
+            }}
+            .v360-kpi-label {{
+                font-size: 0.76rem;
+                font-weight: 900;
+                letter-spacing: 0.09em;
+                text-transform: uppercase;
+                color: {label_color};
+            }}
+            .v360-kpi-value {{
+                font-size: 1.62rem;
+                font-weight: 900;
+                color: {txt_main};
+                margin-top: 6px;
+                line-height: 1.15;
+            }}
+            .v360-kpi-sub {{
+                font-size: 0.83rem;
+                font-weight: 600;
+                color: {txt_sub};
+                margin-top: 5px;
+            }}
+            .v360-leg-item {{
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+                padding: 10px 14px;
+                border-radius: 12px;
+                background: {leg_bg};
+                border: 1.5px solid {leg_border};
+                margin-bottom: 8px;
+                font-size: 0.88rem;
+                font-weight: 800;
+                color: {txt_main};
+            }}
+            .v360-leg-left {{
+                display: flex;
+                align-items: center;
+                gap: 10px;
+            }}
+            .v360-leg-dot {{
+                width: 14px;
+                height: 14px;
+                border-radius: 4px;
+                flex-shrink: 0;
+            }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    df_base = _carregar_planilha_garantia()
+    if df_base.empty:
+        df_base = st.session_state.get("df_os_global", df)
+
+    if df_base is None or df_base.empty:
+        st.info("Nenhuma Ordem de Serviço faturada encontrada.")
         return
 
-    # Converte o valor Total (ex: "1.276,48") para numérico com segurança
-    df_temp = df.copy()
-    if "Total" in df_temp.columns:
-        df_temp["Total_num"] = (
-            df_temp["Total"]
-            .astype(str)
-            .str.replace(".", "", regex=False)
-            .str.replace(",", ".", regex=False)
+    df_work = df_base.copy()
+    col_recep = "Recep." if "Recep." in df_work.columns else ("Recep" if "Recep" in df_work.columns else None)
+    if col_recep:
+        df_work["Casa"] = (
+            df_work[col_recep].astype(str).str.strip().str.upper().map(MAPA_RECEP_CASA).fillna("VALTRA BALSAS")
         )
-        df_temp["Total_num"] = pd.to_numeric(df_temp["Total_num"], errors="coerce").fillna(0)
-        valor_total_geral = df_temp["Total_num"].sum()
     else:
-        valor_total_geral = 0
+        df_work["Casa"] = "VALTRA BALSAS"
 
-    total_os = len(df)
-    ultima_os = df.iloc[-1]["Numero"] if not df.empty else "-"
-    cliente_atual = df.iloc[-1]["Cliente"] if not df.empty else "-"
-    modelo_atual = df.iloc[-1]["Modelo"] if not df.empty else "-"
+    df_work["itens_num"] = _to_num(df_work["Itens Liquido"]) if "Itens Liquido" in df_work.columns else 0.0
+    df_work["serv_num"] = _to_num(df_work["Serv. Liquido"]) if "Serv. Liquido" in df_work.columns else 0.0
+    if "Valor Liquido" in df_work.columns:
+        df_work["valor_num"] = _to_num(df_work["Valor Liquido"])
+    else:
+        df_work["valor_num"] = df_work["itens_num"] + df_work["serv_num"]
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("📄 Total de O.S.", f"{total_os}")
-    c2.metric("🔢 Última O.S.", f"{ultima_os}")
-    c3.metric("🚜 Modelo", f"{modelo_atual}")
-    c4.metric("💵 Valor Total", f"R$ {valor_total_geral:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
+    dt_emissao = pd.to_datetime(df_work.get("Emissao"), format="%d/%m/%Y", errors="coerce")
+    df_work["ano"] = dt_emissao.dt.year
+    df_work["mes"] = dt_emissao.dt.month
 
-    st.markdown("### O.S. em Exibição")
-    st.dataframe(df, use_container_width=True, hide_index=True)
+    # Topo com filtros no canto superior direito
+    col_titulo, col_ano, col_casa = st.columns([3.5, 1.1, 1.9])
+    with col_titulo:
+        st.markdown(
+            """
+            <div class="v360-dash-banner">
+                <div>
+                    <h3 class="v360-dash-title">Painel de Controle • Garantia</h3>
+                    <p class="v360-dash-sub">Faturamento mensal (Jan–Dez) por casa e recebedor</p>
+                </div>
+                <span class="v360-chip">4 Casas Consolidadas</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with col_ano:
+        anos_disp = sorted(df_work["ano"].dropna().astype(int).unique().tolist(), reverse=True)
+        opcoes_ano = ["Todos"] + [str(a) for a in anos_disp]
+        idx_padrao = opcoes_ano.index("2026") if "2026" in opcoes_ano else 0
+        ano_sel = st.selectbox("Período", opcoes_ano, index=idx_padrao, key="filtro_ano_garantia")
+    with col_casa:
+        casas_filtro = [
+            "TODAS AS CASAS",
+            "VALTRA BALSAS",
+            "FENDT BALSAS",
+            "VALTRA ALTO ALEGRE",
+            "VALTRA IMPERATRIZ",
+        ]
+        casa_sel = st.selectbox("Filtrar Casa", casas_filtro, key="filtro_casa_garantia")
+
+    df_periodo = df_work if ano_sel == "Todos" else df_work[df_work["ano"] == int(ano_sel)]
+    df_filtrado = df_periodo if casa_sel == "TODAS AS CASAS" else df_periodo[df_periodo["Casa"] == casa_sel]
+
+    total_itens = float(df_filtrado["itens_num"].sum())
+    total_serv = float(df_filtrado["serv_num"].sum())
+    total_liq = float(df_filtrado["valor_num"].sum())
+    qtd_os = len(df_filtrado)
+
+    # 3 Cards principais (PEÇAS, SERVIÇOS, VALOR LÍQUIDO)
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        st.markdown(
+            f"""
+            <div class="v360-kpi-glass">
+                <div class="v360-kpi-label">PEÇAS • Itens Líquido</div>
+                <div class="v360-kpi-value">{_fmt_brl(total_itens)}</div>
+                <div class="v360-kpi-sub">{qtd_os} O.S. faturadas no recorte</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with c2:
+        st.markdown(
+            f"""
+            <div class="v360-kpi-glass">
+                <div class="v360-kpi-label">SERVIÇOS • Serv. Líquido</div>
+                <div class="v360-kpi-value">{_fmt_brl(total_serv)}</div>
+                <div class="v360-kpi-sub">Mão de obra em garantia</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with c3:
+        st.markdown(
+            f"""
+            <div class="v360-kpi-glass">
+                <div class="v360-kpi-label">VALOR LÍQUIDO • Peças + Serviços</div>
+                <div class="v360-kpi-value">{_fmt_brl(total_liq)}</div>
+                <div class="v360-kpi-sub">Total líquido consolidado</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    # Gráfico de linhas mensal (Jan a Dez) logo abaixo do Valor Líquido
+    mensal = (
+        df_filtrado.dropna(subset=["mes"])
+        .groupby("mes")["valor_num"]
+        .sum()
+        .reindex([m for m, _ in MESES_PT], fill_value=0.0)
+    )
+    fig_linha = go.Figure()
+    fig_linha.add_trace(
+        go.Scatter(
+            x=[lbl for _, lbl in MESES_PT],
+            y=mensal.values,
+            mode="lines+markers",
+            name="Valor Líquido",
+            line=dict(color="#d97706", width=3.2),
+            marker=dict(size=8, color="#fbbf24", line=dict(color="#78350f", width=1.5)),
+            fill="tozeroy",
+            fillcolor="rgba(245, 158, 11, 0.16)",
+        )
+    )
+    fig_linha.update_layout(
+        title=f"Valor Líquido Mensal (Jan–Dez) • {casa_sel}",
+        xaxis_title="Mês",
+        yaxis_title="Valor Líquido (R$)",
+        height=315,
+        margin=dict(l=16, r=16, t=48, b=16),
+        template=plotly_template,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+    )
+    st.plotly_chart(fig_linha, use_container_width=True)
+
+    # Gráfico de pizza (O.S. por casa) + legenda lateral com cor e nome
+    st.markdown("### Quantidade de O.S. por Casa")
+    ordem_casas = ["VALTRA BALSAS", "FENDT BALSAS", "VALTRA ALTO ALEGRE", "VALTRA IMPERATRIZ"]
+    contagem_raw = df_periodo["Casa"].value_counts()
+    labels_pie = [c for c in ordem_casas if contagem_raw.get(c, 0) > 0]
+    valores_pie = [int(contagem_raw.get(c, 0)) for c in labels_pie]
+    cores_pie = [CORES_CASAS[c] for c in labels_pie]
+
+    col_pizza, col_leg = st.columns([2.2, 1.35])
+    with col_pizza:
+        fig_pie = go.Figure(
+            data=[
+                go.Pie(
+                    labels=labels_pie,
+                    values=valores_pie,
+                    marker=dict(colors=cores_pie, line=dict(color="#0b1119" if not is_claro else "#ffffff", width=2)),
+                    textinfo="percent+value",
+                    showlegend=False,
+                )
+            ]
+        )
+        fig_pie.update_layout(
+            height=330,
+            margin=dict(l=10, r=10, t=20, b=10),
+            template=plotly_template,
+            paper_bgcolor="rgba(0,0,0,0)",
+        )
+        st.plotly_chart(fig_pie, use_container_width=True)
+
+    with col_leg:
+        total_periodo = sum(valores_pie) or 1
+        for casa_nome, qtd in zip(labels_pie, valores_pie):
+            cor = CORES_CASAS[casa_nome]
+            pct = (qtd / total_periodo) * 100
+            st.markdown(
+                f"""
+                <div class="v360-leg-item">
+                    <div class="v360-leg-left">
+                        <span class="v360-leg-dot" style="background:{cor};"></span>
+                        <span>{casa_nome}</span>
+                    </div>
+                    <span>{qtd} O.S. ({pct:.1f}%)</span>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+    _injetar_js_interativo(tema)

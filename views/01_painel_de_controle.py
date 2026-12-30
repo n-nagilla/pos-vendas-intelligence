@@ -281,7 +281,7 @@ def render(df):
         casa_sel = st.selectbox("Filtrar Casa", casas_filtro, key="filtro_casa_garantia")
 
     df_2026_casa = df_2026 if casa_sel == "TODAS AS CASAS" else df_2026[df_2026["Casa"] == casa_sel]
-    if periodo_sel == "Todos":
+    if periodo_sel == "":
         df_filtrado = df_2026_casa
         sub_pecas = f"{len(df_filtrado)} O.S. faturadas"
     else:

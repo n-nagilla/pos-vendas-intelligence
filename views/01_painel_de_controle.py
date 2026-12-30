@@ -229,14 +229,26 @@ def render(df):
         unsafe_allow_html=True,
     )
 
+    # Lê o estado atual dos filtros antes de montar o banner para refletir o subtítulo na mesma renderização
+    status_atual = st.session_state.get("filtro_status_os", "Faturadas")
+    ano_atual = st.session_state.get("filtro_ano_garantia", "2025 + 2026")
+    if status_atual == "Abertas":
+        subtitulo_painel = "Garantias em Aberto 2026"
+    elif ano_atual == "2025":
+        subtitulo_painel = "Garantia 2025"
+    elif ano_atual == "2026":
+        subtitulo_painel = "Garantia 2026"
+    else:
+        subtitulo_painel = "Garantia 2025 + 2026"
+
     col_titulo, col_status, col_ano, col_mes, col_casa = st.columns([2.5, 1.0, 1.0, 1.0, 1.4])
     with col_titulo:
         st.markdown(
-            """
+            f"""
             <div class="v360-dash-banner">
                 <div>
                     <h3 class="v360-dash-title">Painel de Controle</h3>
-                    <p class="v360-dash-sub">Faturamento Geral</p>
+                    <p class="v360-dash-sub">{subtitulo_painel}</p>
                 </div>
                 <span class="v360-chip">4 Casas Consolidadas</span>
             </div>

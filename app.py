@@ -535,7 +535,6 @@ def render_workspace_nagilla():
 
     from data.db_manager import carregar_dados_gestao, sincronizar_excel_com_db
 
-    # Pasta real no repositório: "views" com os 5 módulos ativos[cite: 11]
     definicao_modulos = [
         (
             "Painel de Controle",

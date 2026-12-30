@@ -1,9 +1,9 @@
 import hmac
 import importlib
+from datetime import datetime
 import pandas as pd
 import plotly.express as px
 import streamlit as st
-from datetime import datetime
 
 st.set_page_config(
     page_title="VISÃO 360",
@@ -367,25 +367,55 @@ def calcular_criticidade_e_prazos(df):
     return df
 
 
+def _carregar_modulo_os(candidatos: list[str]):
+    ultimo_erro = None
+    for caminho in candidatos:
+        try:
+            return importlib.import_module(caminho), None
+        except Exception as exc:
+            ultimo_erro = exc
+    return None, ultimo_erro
+
+
 def render_workspace_nagilla():
     _aplicar_estilo_workspace_sidebar()
 
     from data.db_manager import carregar_dados_gestao, sincronizar_excel_com_db
 
-    v01 = importlib.import_module("views.01_painel_coordenadora")
-    v02 = importlib.import_module("views.02_carteira_os")
-    v03 = importlib.import_module("views.03_processos_prazos")
-    v04 = importlib.import_module("views.04_controle_pecas")
-    v05 = importlib.import_module("views.05_controle_fabrica")
-    v06 = importlib.import_module("views.06_devolucao_pecas")
-    v07 = importlib.import_module("views.07_campanhas_campo")
-    v08 = importlib.import_module("views.08_entrega_tecnica")
-    v09 = importlib.import_module("views.09_acoes_coordenadora")
-    v10 = importlib.import_module("views.10_carteira_consultora")
-    v11 = importlib.import_module("views.11_regra_ouro")
+    # Apenas os 5 módulos ativos do Controle de O.S.
+    definicao_modulos = [
+        ("Painel de Controle", ["views.01_painel_coordenadora", "views.painel_controle"]),
+        ("Leitor O.S", ["views.02_carteira_os", "views.leitor_os"]),
+        ("Peças", ["views.03_processos_prazos", "views.04_controle_pecas", "views.pecas"]),
+        ("Maquinas", ["views.04_controle_pecas", "views.maquinas"]),
+        ("Financeiro", ["views.05_controle_fabrica", "views.financeiro"]),
+    ]
+
+    modulos_carregados = {}
+    erros_modulos = {}
+    for nome, candidatos in definicao_modulos:
+        mod, err = _carregar_modulo_os(candidatos)
+        modulos_carregados[nome] = mod
+        if err is not None:
+            erros_modulos[nome] = err
+
+    v01 = modulos_carregados["Painel de Controle"]
+    v02 = modulos_carregados["Leitor O.S"]
+    v03 = modulos_carregados["Peças"]
+    v04 = modulos_carregados["Maquinas"]
+    v05 = modulos_carregados["Financeiro"]
+
+    lista_modulos = [
+        ("Painel de Controle", v01),
+        ("Leitor O.S", v02),
+        ("Peças", v03),
+        ("Maquinas", v04),
+        ("Financeiro", v05),
+    ]
+    nomes = [m[0] for m in lista_modulos]
 
     st.title("🧭 VISÃO 360")
-    st.caption("Painel de Controle e Acompanhamento")
+    st.caption("Controle de O.S. • Painel de Controle e Acompanhamento")
 
     col_sync, _ = st.columns([1, 4])
     with col_sync:
@@ -398,23 +428,8 @@ def render_workspace_nagilla():
     if not df.empty:
         df = calcular_criticidade_e_prazos(df)
 
-    lista_modulos = [
-        ("🚦 1. Painel da Coordenadora", v01),
-        ("📋 2. Carteira de O.S.", v02),
-        ("⏱️ 3. Processos & Prazos", v03),
-        ("📦 4. Controle de Peças", v04),
-        ("💰 5. Controle Fábrica", v05),
-        ("📦 6. Devolução de Peças", v06),
-        ("🚜 7. Campanhas de Campo", v07),
-        ("📑 8. Entrega Técnica", v08),
-        ("🔴 9. Ações da Coordenadora", v09),
-        ("👥 10. Carteira da Consultora", v10),
-        ("⚠️ 11. Regra de Ouro", v11),
-    ]
-    nomes = [m[0] for m in lista_modulos]
-
-    if st.session_state.get("menu_garantia_ativo") not in nomes:
-        st.session_state["menu_garantia_ativo"] = nomes[0]
+    if st.session_state.get("menu_os_ativo") not in nomes:
+        st.session_state["menu_os_ativo"] = nomes[0]
 
     with st.sidebar:
         st.markdown(f"👤 Conectado: **{st.session_state.get('usuario_nome', 'Operador')}**")
@@ -422,15 +437,28 @@ def render_workspace_nagilla():
             _limpar_sessao()
             st.rerun()
         st.markdown("---")
-        st.markdown("### 📌 Módulos de Gestão")
+        st.markdown("### 📌 Módulos de O.S.")
         for modulo, _ in lista_modulos:
-            ativo = st.session_state["menu_garantia_ativo"] == modulo
-            if st.button(modulo, use_container_width=True, type="primary" if ativo else "secondary"):
-                st.session_state["menu_garantia_ativo"] = modulo
+            ativo = st.session_state["menu_os_ativo"] == modulo
+            if st.button(
+                modulo,
+                use_container_width=True,
+                type="primary" if ativo else "secondary",
+                key=f"nav_os_{modulo}",
+            ):
+                st.session_state["menu_os_ativo"] = modulo
                 st.rerun()
 
-    modulo_dict = dict(lista_modulos)
-    modulo_dict[st.session_state["menu_garantia_ativo"]].render(df)
+    modulo_selecionado = st.session_state["menu_os_ativo"]
+    modulo_obj = dict(lista_modulos).get(modulo_selecionado)
+
+    if modulo_obj is not None and callable(getattr(modulo_obj, "render", None)):
+        modulo_obj.render(df)
+    else:
+        st.warning(f"Módulo **{modulo_selecionado}** indisponível ou sem função `render(df)`.")
+        if modulo_selecionado in erros_modulos:
+            err = erros_modulos[modulo_selecionado]
+            st.caption(f"Detalhe técnico: {type(err).__name__}: {err}")
 
 
 def render_workspace_padrao():

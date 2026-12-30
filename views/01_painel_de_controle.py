@@ -33,6 +33,7 @@ MESES_PT = [
     (5, "Mai"), (6, "Jun"), (7, "Jul"), (8, "Ago"),
     (9, "Set"), (10, "Out"), (11, "Nov"), (12, "Dez"),
 ]
+MAPA_MES_NUM = {lbl: num for num, lbl in MESES_PT}
 
 
 def _fmt_brl(valor: float) -> str:
@@ -252,7 +253,7 @@ def render(df):
     # Base 2026 para KPIs e evolução mensal
     df_2026 = df_work[df_work["ano"] == 2026]
 
-    # Topo com filtros no canto superior direito (Período = meses de 2026 + Todos)
+    # Topo com filtros (Período = meses de 2026 + Todos; Casa = Geral + 4 casas)
     col_titulo, col_periodo, col_casa = st.columns([3.5, 1.3, 1.7])
     with col_titulo:
         st.markdown(
@@ -272,21 +273,21 @@ def render(df):
         periodo_sel = st.selectbox("Período", opcoes_periodo, index=0, key="filtro_periodo_mes_2026")
     with col_casa:
         casas_filtro = [
-            "TODAS AS CASAS",
+            "Geral",
             "VALTRA BALSAS",
             "FENDT BALSAS",
             "VALTRA ALTO ALEGRE",
             "VALTRA IMPERATRIZ",
         ]
-        casa_sel = st.selectbox("Filtrar Casa", casas_filtro, key="filtro_casa_garantia")
+        casa_sel = st.selectbox("Filtrar Casa", casas_filtro, index=0, key="filtro_casa_garantia")
 
     df_2026_casa = df_2026 if casa_sel == "Geral" else df_2026[df_2026["Casa"] == casa_sel]
-    if periodo_sel == "todos":
+    if periodo_sel == "Todos":
         df_filtrado = df_2026_casa
         sub_pecas = f"{len(df_filtrado)} O.S. faturadas"
     else:
-        mes_num = {lbl: num for num, lbl in MESES_PT}[periodo_sel]
-        df_filtrado = df_2026_casa[df_2026_casa["mes"] == mes_num]
+        mes_num = MAPA_MES_NUM.get(periodo_sel)
+        df_filtrado = df_2026_casa[df_2026_casa["mes"] == mes_num] if mes_num else df_2026_casa
         sub_pecas = f"{len(df_filtrado)} O.S. faturadas em {periodo_sel}/2026"
 
     total_itens = float(df_filtrado["itens_num"].sum())
@@ -329,13 +330,14 @@ def render(df):
             unsafe_allow_html=True,
         )
 
-    # Gráfico de linhas mensal (Jan a Dez de 2026) logo abaixo do Valor Líquido
+    # Gráfico de linhas mensal (Jan a Dez de 2026)
     mensal = (
         df_2026_casa.dropna(subset=["mes"])
         .groupby("mes")["valor_num"]
         .sum()
         .reindex([m for m, _ in MESES_PT], fill_value=0.0)
     )
+    titulo_linha = "Faturamento Garantia 2026" if casa_sel == "Geral" else f"Faturamento Garantia 2026 • {casa_sel}"
     fig_linha = go.Figure()
     fig_linha.add_trace(
         go.Scatter(
@@ -350,7 +352,7 @@ def render(df):
         )
     )
     fig_linha.update_layout(
-        title=f"Faturamento Garantia 2026 • {casa_sel} ({periodo_sel})",
+        title=titulo_linha,
         xaxis_title="Mês",
         yaxis_title="Valor Líquido (R$)",
         height=315,
@@ -361,8 +363,8 @@ def render(df):
     )
     st.plotly_chart(fig_linha, use_container_width=True)
 
-    # Gráfico de pizza (Total 2025 e 2026 por casa) + legenda lateral com cor e nome
-    st.markdown("### Quantidade de O.S por Casa")
+    # Gráfico de pizza (Total 2025 e 2026 por casa) + legenda lateral
+    st.markdown("### O.S. por Casa")
     ordem_casas = ["VALTRA BALSAS", "FENDT BALSAS", "VALTRA ALTO ALEGRE", "VALTRA IMPERATRIZ"]
     contagem_raw = df_total_25_26["Casa"].value_counts()
     labels_pie = [c for c in ordem_casas if contagem_raw.get(c, 0) > 0]

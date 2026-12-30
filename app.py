@@ -586,6 +586,7 @@ def render_workspace_nagilla():
     col_sync, _ = st.columns([1.2, 4.8])
     with col_sync:
         if st.button("Sincronizar Base", use_container_width=True, type="primary"):
+            st.cache_data.clear()
             sincronizar_excel_com_db()
             st.toast("Base sincronizada com sucesso!")
             st.rerun()

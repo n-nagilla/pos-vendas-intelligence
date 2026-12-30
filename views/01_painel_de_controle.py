@@ -35,6 +35,12 @@ MESES_PT = [
 ]
 MAPA_MES_NUM = {lbl: num for num, lbl in MESES_PT}
 
+# Ordem solicitada: 2026 (1ª planilha) e 2025 (2ª planilha)
+FONTES_PLANILHAS = [
+    ("OS_FATURADAS_GARANTIA.xlsx", 2026),
+    ("OS_FATURADAS_2025.xlsx", 2025),
+]
+
 
 def _fmt_brl(valor: float) -> str:
     return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
@@ -53,17 +59,50 @@ def _to_num(serie: pd.Series) -> pd.Series:
     return pd.to_numeric(limpo, errors="coerce").fillna(0.0)
 
 
-@st.cache_data(show_spinner=False)
-def _carregar_planilha_garantia() -> pd.DataFrame:
+def _normalizar_colunas(df: pd.DataFrame) -> pd.DataFrame:
+    mapa_cols = {
+        "N?mero": "Numero",
+        "Número": "Numero",
+        "Emiss?o": "Emissao",
+        "Emissão": "Emissao",
+        "Itens L?quido": "Itens Liquido",
+        "Itens Líquido": "Itens Liquido",
+        "Serv. L?quido": "Serv. Liquido",
+        "Serv. Líquido": "Serv. Liquido",
+        "Valor L?quido": "Valor Liquido",
+        "Valor Líquido": "Valor Liquido",
+    }
+    return df.rename(columns={c: mapa_cols.get(c, c) for c in df.columns})
+
+
+def _localizar_arquivo(nome: str) -> Path | None:
     candidatos = [
-        Path("dados/cru/OS_FATURADAS_GARANTIA.xlsx"),
-        Path("data/raw/OS_FATURADAS_GARANTIA.xlsx"),
-        Path("OS_FATURADAS_GARANTIA.xlsx"),
+        Path(nome),
+        Path("dados/cru") / nome,
+        Path("data/raw") / nome,
     ]
     for p in candidatos:
         if p.exists():
-            return pd.read_excel(p)
-    return pd.DataFrame()
+            return p
+    return None
+
+
+@st.cache_data(show_spinner=False)
+def _carregar_planilhas_garantia() -> pd.DataFrame:
+    frames = []
+    for nome, ano_ref in FONTES_PLANILHAS:
+        caminho = _localizar_arquivo(nome)
+        if caminho is not None:
+            xls = pd.ExcelFile(caminho)
+            df_tmp = _normalizar_colunas(pd.read_excel(caminho, sheet_name=xls.sheet_names[0]))
+            df_tmp["Ano_Ref"] = ano_ref
+            df_tmp["__origem"] = nome
+            frames.append(df_tmp)
+
+    if not frames:
+        return pd.DataFrame()
+
+    return pd.concat(frames, ignore_index=True)
 
 
 def _injetar_js_interativo(tema: str):
@@ -217,7 +256,7 @@ def render(df):
         unsafe_allow_html=True,
     )
 
-    df_base = _carregar_planilha_garantia()
+    df_base = _carregar_planilhas_garantia()
     if df_base.empty:
         df_base = st.session_state.get("df_os_global", df)
 
@@ -225,14 +264,25 @@ def render(df):
         st.info("Nenhuma Ordem de Serviço faturada encontrada.")
         return
 
-    df_work = df_base.copy()
+    df_work = _normalizar_colunas(df_base.copy())
+
+    if "Ano_Ref" not in df_work.columns:
+        dt_fallback = pd.to_datetime(df_work.get("Emissao"), format="%d/%m/%Y", errors="coerce")
+        df_work["Ano_Ref"] = dt_fallback.dt.year
+
     col_recep = "Recep." if "Recep." in df_work.columns else ("Recep" if "Recep" in df_work.columns else None)
-    if col_recep:
-        df_work["Casa"] = (
-            df_work[col_recep].astype(str).str.strip().str.upper().map(MAPA_RECEP_CASA).fillna("VALTRA BALSAS")
-        )
+    casa_mapa = (
+        df_work[col_recep].astype(str).str.strip().str.upper().map(MAPA_RECEP_CASA)
+        if col_recep
+        else pd.Series(index=df_work.index, dtype="object")
+    )
+
+    if "Filial" in df_work.columns:
+        filial_limpa = df_work["Filial"].astype(str).str.strip().str.upper()
+        filial_valida = filial_limpa.where(filial_limpa.isin(CORES_CASAS.keys()))
+        df_work["Casa"] = filial_valida.fillna(casa_mapa).fillna("VALTRA BALSAS")
     else:
-        df_work["Casa"] = "VALTRA BALSAS"
+        df_work["Casa"] = casa_mapa.fillna("VALTRA BALSAS")
 
     df_work["itens_num"] = _to_num(df_work["Itens Liquido"]) if "Itens Liquido" in df_work.columns else 0.0
     df_work["serv_num"] = _to_num(df_work["Serv. Liquido"]) if "Serv. Liquido" in df_work.columns else 0.0
@@ -242,19 +292,9 @@ def render(df):
         df_work["valor_num"] = df_work["itens_num"] + df_work["serv_num"]
 
     dt_emissao = pd.to_datetime(df_work.get("Emissao"), format="%d/%m/%Y", errors="coerce")
-    df_work["ano"] = dt_emissao.dt.year
     df_work["mes"] = dt_emissao.dt.month
 
-    # Base 2025 + 2026 para o gráfico de pizza (total geral por casa)
-    df_total_25_26 = df_work[df_work["ano"].isin([2025, 2026])]
-    if df_total_25_26.empty:
-        df_total_25_26 = df_work
-
-    # Base 2026 para KPIs e evolução mensal
-    df_2026 = df_work[df_work["ano"] == 2026]
-
-    # Topo com filtros (Período = meses de 2026 + Todos; Casa = Geral + 4 casas)
-    col_titulo, col_periodo, col_casa = st.columns([3.5, 1.3, 1.7])
+    col_titulo, col_ano, col_mes, col_casa = st.columns([3.0, 1.15, 1.15, 1.55])
     with col_titulo:
         st.markdown(
             """
@@ -268,9 +308,12 @@ def render(df):
             """,
             unsafe_allow_html=True,
         )
-    with col_periodo:
-        opcoes_periodo = ["Todos"] + [lbl for _, lbl in MESES_PT]
-        periodo_sel = st.selectbox("Período", opcoes_periodo, index=0, key="filtro_periodo_mes_2026")
+    with col_ano:
+        opcoes_ano = ["2025 + 2026", "2026", "2025"]
+        ano_sel = st.selectbox("Ano", opcoes_ano, index=0, key="filtro_ano_garantia")
+    with col_mes:
+        opcoes_mes = ["Todos"] + [lbl for _, lbl in MESES_PT]
+        mes_sel = st.selectbox("Mês", opcoes_mes, index=0, key="filtro_mes_garantia")
     with col_casa:
         casas_filtro = [
             "Geral",
@@ -281,20 +324,25 @@ def render(df):
         ]
         casa_sel = st.selectbox("Filtrar Casa", casas_filtro, index=0, key="filtro_casa_garantia")
 
-    df_2026_casa = df_2026 if casa_sel == "Geral" else df_2026[df_2026["Casa"] == casa_sel]
-    if periodo_sel == "Todos":
-        df_filtrado = df_2026_casa
+    if ano_sel == "2025 + 2026":
+        df_ano = df_work[df_work["Ano_Ref"].isin([2025, 2026])]
+    else:
+        df_ano = df_work[df_work["Ano_Ref"] == int(ano_sel)]
+
+    df_ano_casa = df_ano if casa_sel == "Geral" else df_ano[df_ano["Casa"] == casa_sel]
+
+    if mes_sel == "Todos":
+        df_filtrado = df_ano_casa
         sub_pecas = f"{len(df_filtrado)} O.S. faturadas"
     else:
-        mes_num = MAPA_MES_NUM.get(periodo_sel)
-        df_filtrado = df_2026_casa[df_2026_casa["mes"] == mes_num] if mes_num else df_2026_casa
-        sub_pecas = f"{len(df_filtrado)} O.S. faturadas em {periodo_sel}/2026"
+        mes_num = MAPA_MES_NUM.get(mes_sel)
+        df_filtrado = df_ano_casa[df_ano_casa["mes"] == mes_num] if mes_num else df_ano_casa
+        sub_pecas = f"{len(df_filtrado)} O.S. faturadas em {mes_sel}"
 
     total_itens = float(df_filtrado["itens_num"].sum())
     total_serv = float(df_filtrado["serv_num"].sum())
     total_liq = float(df_filtrado["valor_num"].sum())
 
-    # 3 Cards principais (PEÇAS, SERVIÇOS, VALOR LÍQUIDO)
     c1, c2, c3 = st.columns(3)
     with c1:
         st.markdown(
@@ -324,15 +372,14 @@ def render(df):
             <div class="v360-kpi-glass">
                 <div class="v360-kpi-label">VALOR LÍQUIDO (Peças + Serviços)</div>
                 <div class="v360-kpi-value">{_fmt_brl(total_liq)}</div>
-                <div class="v360-kpi-sub">Total líquido consolidado</div>
+                <div class="v360-kpi-sub">Total líquido • {ano_sel}</div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-    # Gráfico de linhas mensal (Jan a Dez de 2026) com valor em R$ acima de cada ponto
     mensal = (
-        df_2026_casa.dropna(subset=["mes"])
+        df_ano_casa.dropna(subset=["mes"])
         .groupby("mes")["valor_num"]
         .sum()
         .reindex([m for m, _ in MESES_PT], fill_value=0.0)
@@ -340,7 +387,7 @@ def render(df):
     rotulos_mensais = [_fmt_brl(float(v)) for v in mensal.values]
     max_y = float(mensal.max()) if len(mensal) else 0.0
 
-    titulo_linha = "Faturamento Geral" if casa_sel == "Geral" else f"Faturamento Geral • {casa_sel}"
+    titulo_linha = f"Faturamento Geral • {ano_sel}" if casa_sel == "Geral" else f"Faturamento Geral • {casa_sel} ({ano_sel})"
     fig_linha = go.Figure()
     fig_linha.add_trace(
         go.Scatter(
@@ -351,7 +398,7 @@ def render(df):
             textposition="top center",
             textfont=dict(size=10, color=txt_main),
             cliponaxis=False,
-            name="Valor Líquido 2026",
+            name=f"Valor Líquido ({ano_sel})",
             line=dict(color="#d97706", width=3.2),
             marker=dict(size=8, color="#fbbf24", line=dict(color="#78350f", width=1.5)),
             fill="tozeroy",
@@ -371,10 +418,10 @@ def render(df):
     )
     st.plotly_chart(fig_linha, use_container_width=True)
 
-    # Gráfico de pizza (Total 2025 e 2026 por casa) + legenda lateral
-    st.markdown("### O.S. por Casa")
+    df_pizza = df_ano if mes_sel == "Todos" else df_ano[df_ano["mes"] == MAPA_MES_NUM.get(mes_sel)]
+    st.markdown(f"### O.S. por Casa ({ano_sel} • {mes_sel})")
     ordem_casas = ["VALTRA BALSAS", "FENDT BALSAS", "VALTRA ALTO ALEGRE", "VALTRA IMPERATRIZ"]
-    contagem_raw = df_total_25_26["Casa"].value_counts()
+    contagem_raw = df_pizza["Casa"].value_counts()
     labels_pie = [c for c in ordem_casas if contagem_raw.get(c, 0) > 0]
     valores_pie = [int(contagem_raw.get(c, 0)) for c in labels_pie]
     cores_pie = [CORES_CASAS[c] for c in labels_pie]

@@ -137,8 +137,8 @@ def render(df):
             }}
             .v360-dash-sub {{
                 margin: 4px 0 0 0;
-                font-size: 0.88rem;
-                font-weight: 600;
+                font-size: 0.92rem;
+                font-weight: 700;
                 color: {txt_sub};
             }}
             .v360-chip {{
@@ -167,9 +167,9 @@ def render(df):
                 border-color: #f59e0b;
             }}
             .v360-kpi-label {{
-                font-size: 0.76rem;
+                font-size: 0.78rem;
                 font-weight: 900;
-                letter-spacing: 0.09em;
+                letter-spacing: 0.08em;
                 text-transform: uppercase;
                 color: {label_color};
             }}
@@ -181,8 +181,8 @@ def render(df):
                 line-height: 1.15;
             }}
             .v360-kpi-sub {{
-                font-size: 0.83rem;
-                font-weight: 600;
+                font-size: 0.85rem;
+                font-weight: 700;
                 color: {txt_sub};
                 margin-top: 5px;
             }}
@@ -244,26 +244,32 @@ def render(df):
     df_work["ano"] = dt_emissao.dt.year
     df_work["mes"] = dt_emissao.dt.month
 
-    # Topo com filtros no canto superior direito
-    col_titulo, col_ano, col_casa = st.columns([3.5, 1.1, 1.9])
+    # Base 2025 + 2026 para o gráfico de pizza (total geral por casa)
+    df_total_25_26 = df_work[df_work["ano"].isin([2025, 2026])]
+    if df_total_25_26.empty:
+        df_total_25_26 = df_work
+
+    # Base 2026 para KPIs e evolução mensal
+    df_2026 = df_work[df_work["ano"] == 2026]
+
+    # Topo com filtros no canto superior direito (Período = meses de 2026 + Todos)
+    col_titulo, col_periodo, col_casa = st.columns([3.5, 1.3, 1.7])
     with col_titulo:
         st.markdown(
             """
             <div class="v360-dash-banner">
                 <div>
-                    <h3 class="v360-dash-title">Painel de Controle • Garantia</h3>
-                    <p class="v360-dash-sub">Faturamento mensal (Jan–Dez) por casa e recebedor</p>
+                    <h3 class="v360-dash-title">Painel de Controle</h3>
+                    <p class="v360-dash-sub">Faturamento Garantia 2026</p>
                 </div>
                 <span class="v360-chip">4 Casas Consolidadas</span>
             </div>
             """,
             unsafe_allow_html=True,
         )
-    with col_ano:
-        anos_disp = sorted(df_work["ano"].dropna().astype(int).unique().tolist(), reverse=True)
-        opcoes_ano = ["Todos"] + [str(a) for a in anos_disp]
-        idx_padrao = opcoes_ano.index("2026") if "2026" in opcoes_ano else 0
-        ano_sel = st.selectbox("Período", opcoes_ano, index=idx_padrao, key="filtro_ano_garantia")
+    with col_periodo:
+        opcoes_periodo = ["Todos"] + [lbl for _, lbl in MESES_PT]
+        periodo_sel = st.selectbox("Período", opcoes_periodo, index=0, key="filtro_periodo_mes_2026")
     with col_casa:
         casas_filtro = [
             "TODAS AS CASAS",
@@ -274,13 +280,18 @@ def render(df):
         ]
         casa_sel = st.selectbox("Filtrar Casa", casas_filtro, key="filtro_casa_garantia")
 
-    df_periodo = df_work if ano_sel == "Todos" else df_work[df_work["ano"] == int(ano_sel)]
-    df_filtrado = df_periodo if casa_sel == "TODAS AS CASAS" else df_periodo[df_periodo["Casa"] == casa_sel]
+    df_2026_casa = df_2026 if casa_sel == "TODAS AS CASAS" else df_2026[df_2026["Casa"] == casa_sel]
+    if periodo_sel == "Todos":
+        df_filtrado = df_2026_casa
+        sub_pecas = f"{len(df_filtrado)} O.S. faturadas"
+    else:
+        mes_num = {lbl: num for num, lbl in MESES_PT}[periodo_sel]
+        df_filtrado = df_2026_casa[df_2026_casa["mes"] == mes_num]
+        sub_pecas = f"{len(df_filtrado)} O.S. faturadas em {periodo_sel}/2026"
 
     total_itens = float(df_filtrado["itens_num"].sum())
     total_serv = float(df_filtrado["serv_num"].sum())
     total_liq = float(df_filtrado["valor_num"].sum())
-    qtd_os = len(df_filtrado)
 
     # 3 Cards principais (PEÇAS, SERVIÇOS, VALOR LÍQUIDO)
     c1, c2, c3 = st.columns(3)
@@ -288,9 +299,9 @@ def render(df):
         st.markdown(
             f"""
             <div class="v360-kpi-glass">
-                <div class="v360-kpi-label">PEÇAS • Itens Líquido</div>
+                <div class="v360-kpi-label">PEÇAS</div>
                 <div class="v360-kpi-value">{_fmt_brl(total_itens)}</div>
-                <div class="v360-kpi-sub">{qtd_os} O.S. faturadas no recorte</div>
+                <div class="v360-kpi-sub">{sub_pecas}</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -299,7 +310,7 @@ def render(df):
         st.markdown(
             f"""
             <div class="v360-kpi-glass">
-                <div class="v360-kpi-label">SERVIÇOS • Serv. Líquido</div>
+                <div class="v360-kpi-label">SERVIÇOS</div>
                 <div class="v360-kpi-value">{_fmt_brl(total_serv)}</div>
                 <div class="v360-kpi-sub">Mão de obra em garantia</div>
             </div>
@@ -310,7 +321,7 @@ def render(df):
         st.markdown(
             f"""
             <div class="v360-kpi-glass">
-                <div class="v360-kpi-label">VALOR LÍQUIDO • Peças + Serviços</div>
+                <div class="v360-kpi-label">VALOR LÍQUIDO (Peças + Serviços)</div>
                 <div class="v360-kpi-value">{_fmt_brl(total_liq)}</div>
                 <div class="v360-kpi-sub">Total líquido consolidado</div>
             </div>
@@ -318,9 +329,9 @@ def render(df):
             unsafe_allow_html=True,
         )
 
-    # Gráfico de linhas mensal (Jan a Dez) logo abaixo do Valor Líquido
+    # Gráfico de linhas mensal (Jan a Dez de 2026) logo abaixo do Valor Líquido
     mensal = (
-        df_filtrado.dropna(subset=["mes"])
+        df_2026_casa.dropna(subset=["mes"])
         .groupby("mes")["valor_num"]
         .sum()
         .reindex([m for m, _ in MESES_PT], fill_value=0.0)
@@ -331,7 +342,7 @@ def render(df):
             x=[lbl for _, lbl in MESES_PT],
             y=mensal.values,
             mode="lines+markers",
-            name="Valor Líquido",
+            name="Valor Líquido 2026",
             line=dict(color="#d97706", width=3.2),
             marker=dict(size=8, color="#fbbf24", line=dict(color="#78350f", width=1.5)),
             fill="tozeroy",
@@ -339,7 +350,7 @@ def render(df):
         )
     )
     fig_linha.update_layout(
-        title=f"Valor Líquido Mensal (Jan–Dez) • {casa_sel}",
+        title=f"Faturamento Garantia 2026 • {casa_sel} ({periodo_sel})",
         xaxis_title="Mês",
         yaxis_title="Valor Líquido (R$)",
         height=315,
@@ -350,10 +361,10 @@ def render(df):
     )
     st.plotly_chart(fig_linha, use_container_width=True)
 
-    # Gráfico de pizza (O.S. por casa) + legenda lateral com cor e nome
-    st.markdown("### Quantidade de O.S. por Casa")
+    # Gráfico de pizza (Total 2025 e 2026 por casa) + legenda lateral com cor e nome
+    st.markdown("### Quantidade de O.S. por Casa (Total 2025 e 2026)")
     ordem_casas = ["VALTRA BALSAS", "FENDT BALSAS", "VALTRA ALTO ALEGRE", "VALTRA IMPERATRIZ"]
-    contagem_raw = df_periodo["Casa"].value_counts()
+    contagem_raw = df_total_25_26["Casa"].value_counts()
     labels_pie = [c for c in ordem_casas if contagem_raw.get(c, 0) > 0]
     valores_pie = [int(contagem_raw.get(c, 0)) for c in labels_pie]
     cores_pie = [CORES_CASAS[c] for c in labels_pie]

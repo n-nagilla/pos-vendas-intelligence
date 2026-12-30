@@ -261,7 +261,7 @@ def render(df):
             <div class="v360-dash-banner">
                 <div>
                     <h3 class="v360-dash-title">Painel de Controle</h3>
-                    <p class="v360-dash-sub">Faturamento Garantia 2026</p>
+                    <p class="v360-dash-sub">Faturamento Geral</p>
                 </div>
                 <span class="v360-chip">4 Casas Consolidadas</span>
             </div>
@@ -330,20 +330,27 @@ def render(df):
             unsafe_allow_html=True,
         )
 
-    # Gráfico de linhas mensal (Jan a Dez de 2026)
+    # Gráfico de linhas mensal (Jan a Dez de 2026) com valor em R$ acima de cada ponto
     mensal = (
         df_2026_casa.dropna(subset=["mes"])
         .groupby("mes")["valor_num"]
         .sum()
         .reindex([m for m, _ in MESES_PT], fill_value=0.0)
     )
-    titulo_linha = "Faturamento Garantia 2026" if casa_sel == "Geral" else f"Faturamento Garantia 2026 • {casa_sel}"
+    rotulos_mensais = [_fmt_brl(float(v)) for v in mensal.values]
+    max_y = float(mensal.max()) if len(mensal) else 0.0
+
+    titulo_linha = "Faturamento Geral" if casa_sel == "Geral" else f"Faturamento Geral • {casa_sel}"
     fig_linha = go.Figure()
     fig_linha.add_trace(
         go.Scatter(
             x=[lbl for _, lbl in MESES_PT],
             y=mensal.values,
-            mode="lines+markers",
+            mode="lines+markers+text",
+            text=rotulos_mensais,
+            textposition="top center",
+            textfont=dict(size=10, color=txt_main),
+            cliponaxis=False,
             name="Valor Líquido 2026",
             line=dict(color="#d97706", width=3.2),
             marker=dict(size=8, color="#fbbf24", line=dict(color="#78350f", width=1.5)),
@@ -355,8 +362,9 @@ def render(df):
         title=titulo_linha,
         xaxis_title="Mês",
         yaxis_title="Valor Líquido (R$)",
-        height=315,
-        margin=dict(l=16, r=16, t=48, b=16),
+        yaxis=dict(range=[0, max_y * 1.18] if max_y > 0 else None),
+        height=360,
+        margin=dict(l=16, r=24, t=58, b=16),
         template=plotly_template,
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
